@@ -884,3 +884,28 @@ body::after {
 .kick-confirm .mini { font-size: 0.8rem; padding: 0.3rem 0.55rem; border: 0; border-radius: 10px; font-family: var(--font); font-weight: 700; cursor: pointer; }
 .kick-confirm .mini.danger { background: rgba(255, 90, 110, 0.3); color: #ffd9de; }
 .kick-confirm .mini.ghost { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+/* ---------- شاشة العرض على الموبايل: زرار أساسي ثابت تحت ---------- */
+@media (max-width: 900px) {
+  .app.host .stage { padding-bottom: 92px; }
+  .app.host .stage [data-test="primary"] {
+    position: fixed;
+    inset-inline: 12px;
+    bottom: 12px;
+    z-index: 60;
+    width: auto;
+    margin: 0;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  }
+  .app.host .stage-center { justify-content: flex-start; gap: 0.55rem; padding: 0.2rem 0 0; }
+  .app.host .stage-center h2 { font-size: 1.15rem; margin: 0; }
+  .app.host .qr-card { gap: 0.5rem; padding: 0.6rem 0.8rem; border-radius: 22px; }
+  .app.host .qr-box { width: min(46vw, 180px); height: min(46vw, 180px); padding: 8px; border-radius: 16px; }
+  .app.host .join-code { font-size: 2.1rem; letter-spacing: 4px; }
+  .app.host .join-url { font-size: 0.9rem; padding: 0.45rem 0.7rem; border-radius: 14px; }
+  .app.host .join-label { font-size: 0.8rem; }
+  .app.host .lobby-players-wrap { margin-top: 0.2rem; }
+  .app.host .lobby-players { max-height: 20vh; }
+  .app.host .host-q { font-size: clamp(1.3rem, 5.2vw, 2rem); padding: 0.7rem 0.9rem; }
+  .app.host .host-bar { flex-wrap: wrap; gap: 0.4rem; }
+}
