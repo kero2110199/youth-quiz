@@ -879,3 +879,8 @@ body::after {
 .prow .pname { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow .pscore { color: var(--yellow); font-weight: 800; }
 .prow .mini.danger { background: rgba(255, 90, 110, 0.25); color: #ffd9de; }
+.kick-confirm { display: inline-flex; align-items: center; gap: 0.35rem; }
+.kick-confirm .ask { font-size: 0.85rem; opacity: 0.85; font-weight: 700; }
+.kick-confirm .mini { font-size: 0.8rem; padding: 0.3rem 0.55rem; border: 0; border-radius: 10px; font-family: var(--font); font-weight: 700; cursor: pointer; }
+.kick-confirm .mini.danger { background: rgba(255, 90, 110, 0.3); color: #ffd9de; }
+.kick-confirm .mini.ghost { background: rgba(255, 255, 255, 0.14); color: #fff; }

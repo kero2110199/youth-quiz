@@ -57,12 +57,23 @@
       row.innerHTML = `<span class="pname">${esc(p.name)}</span>
         <span class="pscore">${p.score || 0}</span>
         <button class="mini danger" data-kick data-test="kick-${p.id}">شيله</button>`;
-      row.querySelector('[data-kick]').addEventListener('click', async () => {
-        if (!confirm('نشيل ' + p.name + ' من الغرفة؟')) return;
-        try {
-          await api('/api/admin/quiz', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: quizId, action: 'kick', playerId: p.id }) });
-          toast('اتشال ' + p.name);
-        } catch (e) { toast(e.message); }
+      row.querySelector('[data-kick]').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        if (row.dataset.confirm === '1') return;
+        row.dataset.confirm = '1';
+        const tools = document.createElement('span');
+        tools.className = 'kick-confirm';
+        tools.innerHTML = `<span class="ask">تشيل ${esc(p.name)}؟</span>
+          <button class="mini danger" data-yes data-test="kick-yes-${p.id}">أيوه</button>
+          <button class="mini ghost" data-no data-test="kick-no-${p.id}">لأ</button>`;
+        btn.replaceWith(tools);
+        tools.querySelector('[data-no]').addEventListener('click', () => { delete row.dataset.confirm; renderPlayers(playersNow); });
+        tools.querySelector('[data-yes]').addEventListener('click', async () => {
+          try {
+            await api('/api/admin/quiz', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: quizId, action: 'kick', playerId: p.id }) });
+            toast('اتشال ' + p.name);
+          } catch (err) { toast(err.message); }
+        });
       });
       box.appendChild(row);
     });
