@@ -107,6 +107,37 @@ if (!store || !Array.isArray(store.quizzes)) {
 }
 function saveStore() { writeJSON(QUIZZES_FILE, store); }
 
+/* ---------- حفظ دائم على GitHub (الاستضافة المجانية مالهاش ديسك ثابت) ---------- */
+const GH = {
+  token: String(process.env.GITHUB_TOKEN || '').trim(),
+  repo: String(process.env.GITHUB_REPO || 'kero2110199/youth-quiz').trim(),
+  branch: String(process.env.GITHUB_BRANCH || 'main').trim(),
+  path: String(process.env.GITHUB_QUIZZES_PATH || 'data/quizzes.json').trim(),
+};
+let lastCommit = { at: 0, ok: null, error: '' };
+
+async function commitStore() {
+  if (!GH.token) { lastCommit = { at: Date.now(), ok: false, error: 'GITHUB_TOKEN مش متظبط' }; return lastCommit; }
+  try {
+    const api = `https://api.github.com/repos/${GH.repo}/contents/${GH.path}`;
+    const headers = { authorization: `Bearer ${GH.token}`, accept: 'application/vnd.github+json', 'user-agent': 'youth-quiz' };
+    let sha = null;
+    const cur = await fetch(`${api}?ref=${encodeURIComponent(GH.branch)}`, { headers });
+    if (cur.ok) { const d = await cur.json(); sha = d.sha; }
+    const content = Buffer.from(JSON.stringify(store, null, 2), 'utf8').toString('base64');
+    const res = await fetch(api, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'quiz data update', content, branch: GH.branch, ...(sha ? { sha } : {}) }),
+    });
+    if (!res.ok) throw new Error('GitHub ' + res.status + ': ' + (await res.text()).slice(0, 160));
+    lastCommit = { at: Date.now(), ok: true, error: '' };
+  } catch (e) {
+    lastCommit = { at: Date.now(), ok: false, error: String(e.message || e) };
+  }
+  return lastCommit;
+}
+
 function uniqueCode() {
   const used = new Set(store.quizzes.map((q) => q.code));
   for (let i = 0; i < 500; i++) { const c = newCode(); if (!used.has(c)) return c; }
@@ -498,6 +529,7 @@ const server = http.createServer(async (req, res) => {
           phase: r.phase, playerCount: r.players.size,
           joinUrls: joinUrls(quiz.code),
         },
+        persist: { enabled: !!GH.token, repo: GH.repo, path: GH.path, last: lastCommit },
       });
     }
     if (req.method === 'POST' && p === '/api/admin/quizzes') {
@@ -506,6 +538,7 @@ const server = http.createServer(async (req, res) => {
       const quiz = { id: newId(), name: name.slice(0, 60), code: uniqueCode(), createdAt: Date.now(), questions: (() => { try { const s = STARTER_QUESTIONS(); return s.length ? s : SAMPLE_QUESTIONS; } catch (_) { return SAMPLE_QUESTIONS; } })() };
       store.quizzes.unshift(quiz);
       saveStore();
+      commitStore();
       return json(res, 200, { ok: true, quiz: { id: quiz.id, name: quiz.name, code: quiz.code } });
     }
     if (req.method === 'POST' && p === '/api/admin/quiz') {
@@ -518,6 +551,7 @@ const server = http.createServer(async (req, res) => {
         if (!name) return json(res, 400, { ok: false, error: 'اكتب اسم' });
         quiz.name = name.slice(0, 60);
         saveStore();
+        commitStore();
         broadcast(quiz);
         return json(res, 200, { ok: true });
       }
@@ -525,11 +559,13 @@ const server = http.createServer(async (req, res) => {
         store.quizzes = store.quizzes.filter((q) => q.id !== quiz.id);
         RUN.delete(quiz.id);
         saveStore();
+        commitStore();
         return json(res, 200, { ok: true });
       }
       if (action === 'newcode') {
         quiz.code = uniqueCode();
         saveStore();
+        commitStore();
         return json(res, 200, { ok: true, code: quiz.code });
       }
       if (action === 'duration') {
@@ -537,6 +573,7 @@ const server = http.createServer(async (req, res) => {
         if (!Number.isFinite(d) || d < 3 || d > 300) return json(res, 400, { ok: false, error: 'من ٣ لـ ٣٠٠ ثانية' });
         quiz.duration = Math.round(d);
         saveStore();
+        commitStore();
         const r = rt(quiz.id);
         r.duration = quiz.duration;
         broadcast(quiz);
@@ -548,7 +585,8 @@ const server = http.createServer(async (req, res) => {
           quiz.questions = list;
           saveStore();
           resetGame(quiz, rt(quiz.id));
-          return json(res, 200, { ok: true, count: list.length });
+          const commit = await commitStore();
+          return json(res, 200, { ok: true, count: list.length, persisted: !!commit.ok, persistError: commit.ok ? '' : commit.error });
         } catch (err) {
           return json(res, 400, { ok: false, error: err.message });
         }

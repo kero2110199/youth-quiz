@@ -38,10 +38,113 @@
     if (window.bootDone) window.bootDone();
   }
 
+  /* ---------- محرر الأسئلة ---------- */
+  let draft = [];
+
+  function cloneQuestions(list) {
+    return (list || []).map((q) => ({ text: String(q.text || ''), options: (q.options || []).map(String), correct: Number(q.correct) || 0 }));
+  }
+
+  function renderEditor() {
+    const box = $('[data-test="qeditor"]');
+    box.innerHTML = '';
+    draft.forEach((q, qi) => {
+      const row = document.createElement('div');
+      row.className = 'qrow';
+      row.dataset.i = String(qi);
+      row.innerHTML = `
+        <div class="qrow-head">
+          <b>سؤال ${qi + 1}</b>
+          <div class="qrow-tools">
+            <button class="mini" data-addopt>+ اختيار</button>
+            <button class="mini danger" data-delq>حذف</button>
+          </div>
+        </div>
+        <input class="qtext" data-test="q-text-${qi}" placeholder="نص السؤال" value="${esc(q.text)}" />
+        <div class="opts"></div>
+        <div class="qrow-hint">اختار الدايرة اللي جنب الإجابة الصح</div>`;
+      const opts = row.querySelector('.opts');
+      q.options.forEach((opt, oi) => {
+        const l = document.createElement('label');
+        l.className = 'opt' + (q.correct === oi ? ' is-correct' : '');
+        l.innerHTML = `<input type="radio" name="correct-${qi}" ${q.correct === oi ? 'checked' : ''} data-test="q-${qi}-correct-${oi}" />
+          <span class="mark">${['▲', '◆', '●', '■', '★', '✚'][oi] || '•'}</span>
+          <input class="otext" data-test="q-${qi}-opt-${oi}" value="${esc(opt)}" placeholder="الاختيار ${oi + 1}" />
+          <button class="mini ghost" data-delopt title="امسح الاختيار">✕</button>`;
+        l.querySelector('input[type=radio]').addEventListener('change', () => { q.correct = oi; renderEditor(); });
+        l.querySelector('.otext').addEventListener('input', (e) => { q.options[oi] = e.target.value; });
+        l.querySelector('[data-delopt]').addEventListener('click', (e) => {
+          e.preventDefault();
+          if (q.options.length <= 2) { toast('لازم اختيارين على الأقل'); return; }
+          q.options.splice(oi, 1);
+          if (q.correct >= q.options.length) q.correct = 0;
+          else if (q.correct > oi) q.correct -= 1;
+          renderEditor();
+        });
+        opts.appendChild(l);
+      });
+      row.querySelector('.qtext').addEventListener('input', (e) => { q.text = e.target.value; });
+      row.querySelector('[data-addopt]').addEventListener('click', () => {
+        if (q.options.length >= 6) { toast('أقصى حاجة ٦ اختيارات'); return; }
+        q.options.push('');
+        renderEditor();
+      });
+      row.querySelector('[data-delq]').addEventListener('click', () => {
+        if (!confirm('نمسح السؤال ده؟')) return;
+        draft.splice(qi, 1);
+        renderEditor();
+      });
+      box.appendChild(row);
+    });
+    if (!draft.length) box.innerHTML = '<div class="qeditor-empty">مفيش أسئلة — دوس «+ سؤال جديد»</div>';
+  }
+
+  function renderPersist() {
+    const pill = $('[data-test="persist-pill"]');
+    if (!pill) return;
+    const p = (quiz && quiz.persist) || {};
+    if (!p.enabled) { pill.textContent = 'الحفظ الدائم مقفول'; pill.className = 'pill warn'; return; }
+    const last = p.last || {};
+    if (last.ok === false) { pill.textContent = 'آخر حفظ فشل'; pill.className = 'pill warn'; return; }
+    pill.textContent = 'محفوظ على GitHub';
+    pill.className = 'pill ok';
+  }
+
+  function validateDraft() {
+    if (!draft.length) throw new Error('لازم سؤال واحد على الأقل');
+    draft.forEach((q, i) => {
+      if (!q.text.trim()) throw new Error('السؤال رقم ' + (i + 1) + ': النص ناقص');
+      if (q.options.length < 2 || q.options.length > 6) throw new Error('السؤال رقم ' + (i + 1) + ': من ٢ لـ ٦ اختيارات');
+      q.options.forEach((o, oi) => { if (!String(o).trim()) throw new Error('السؤال رقم ' + (i + 1) + ': الاختيار ' + (oi + 1) + ' فاضي'); });
+      if (!(q.correct >= 0 && q.correct < q.options.length)) throw new Error('السؤال رقم ' + (i + 1) + ': حدد الإجابة الصح');
+    });
+  }
+
+  $('[data-test="add-q"]').addEventListener('click', () => {
+    draft.push({ text: '', options: ['', '', '', ''], correct: 0 });
+    renderEditor();
+    const rows = document.querySelectorAll('.qrow');
+    if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'center' });
+  });
+
+  $('[data-test="save-qs"]').addEventListener('click', async () => {
+    try {
+      validateDraft();
+      const body = draft.map((q) => ({ text: q.text.trim(), options: q.options.map((o) => String(o).trim()), correct: q.correct }));
+      const d = await api('/api/admin/quiz', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: quizId, action: 'questions', questions: body }) });
+      await load();
+      toast(d.persisted ? 'اتحفظ ' + d.count + ' سؤال ✅' : 'اتحفظ محلياً بس — ' + (d.persistError || 'الحفظ الدائم مش متظبط'));
+    } catch (e) { toast(e.message); }
+  });
+
   async function load() {
     const d = await api('/api/admin/quiz?id=' + encodeURIComponent(quizId));
     quiz = d.quiz;
+    quiz.persist = d.persist;
+    draft = cloneQuestions(quiz.questions);
     render();
+    renderEditor();
+    renderPersist();
   }
 
   $('#durSave').addEventListener('click', async () => {
