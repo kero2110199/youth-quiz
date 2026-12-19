@@ -1,0 +1,14 @@
+{
+  "name": "youth-quiz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "لعبة أسئلة لايف لخدمة الشباب — هوست + موبايلات اللاعبين، تزامن لحظي",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

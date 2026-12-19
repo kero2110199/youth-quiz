@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>لوحة التحكم — لعبة الأسئلة</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>" />
+</head>
+<body>
+  <div class="app page">
+    <header class="topbar">
+      <div class="brand"><span class="em">🎯</span><span>لعبة الأسئلة</span></div>
+      <div class="top-right" id="topRight" style="display:none">
+        <span class="badge-admin" data-test="admin-badge"><span class="dot" id="adminDot">أ</span><span id="adminName">أدمن</span></span>
+        <button class="btn ghost" id="pwBtn" data-test="change-password">كلمة السر</button>
+        <button class="btn ghost" id="logoutBtn" data-test="logout">خروج</button>
+      </div>
+    </header>
+
+    <!-- تسجيل الدخول -->
+    <section class="login-wrap" id="loginView" data-test="login-view">
+      <form class="card login-card" id="loginForm">
+        <div style="font-size:2.6rem">🔐</div>
+        <h1>لوحة التحكم</h1>
+        <p>سجّل دخولك كأدمن عشان تفتح المسابقات</p>
+        <div class="field">
+          <label for="user">اسم المستخدم</label>
+          <input class="input" id="user" name="username" autocomplete="username" value="admin" data-test="login-user" />
+        </div>
+        <div class="field">
+          <label for="pass">كلمة السر</label>
+          <input class="input" id="pass" name="password" type="password" autocomplete="current-password" data-test="login-pass" />
+        </div>
+        <div class="err" id="loginErr" data-test="login-error"></div>
+        <button class="btn" type="submit" data-test="login-submit">دخول</button>
+      </form>
+    </section>
+
+    <!-- مكتبة المسابقات -->
+    <section class="lib" id="libraryView" style="display:none" data-test="library-view">
+      <div class="lib-head">
+        <h1>المسابقات 🎉</h1>
+        <div style="display:flex;gap:.5rem;align-items:center">
+          <span class="pill" data-test="quiz-count">0 مسابقة</span>
+          <button class="btn sunny" id="newQuizBtn" data-test="new-quiz">+ مسابقة جديدة</button>
+        </div>
+      </div>
+      <div class="grid" id="quizGrid" data-test="quiz-grid"></div>
+    </section>
+  </div>
+
+  <!-- تغيير كلمة السر -->
+  <div class="overlay" id="pwOverlay" data-test="pw-overlay">
+    <form class="card" id="pwForm" style="padding:1.6rem;width:min(420px,92vw);display:flex;flex-direction:column;gap:.7rem;text-align:right">
+      <h2 style="margin:0;text-align:center">تغيير كلمة السر</h2>
+      <div class="field"><label>الباسورد الحالي</label><input class="input" id="pwCurrent" type="password" /></div>
+      <div class="field"><label>الباسورد الجديد</label><input class="input" id="pwNext" type="password" /></div>
+      <div class="err" id="pwErr"></div>
+      <div style="display:flex;gap:.5rem;justify-content:center">
+        <button class="btn" type="submit">احفظ</button>
+        <button class="btn ghost" type="button" id="pwCancel">إلغاء</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/assets/admin.js"></script>
+</body>
+</html>

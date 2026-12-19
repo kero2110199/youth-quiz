@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>شاشة العرض — لعبة الأسئلة</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎉</text></svg>" />
+</head>
+<body>
+  <div class="app host" id="app">
+    <header class="topbar" style="padding:.5rem .2rem">
+      <div class="brand">
+        <span class="em">🎉</span>
+        <span data-test="quiz-name">لعبة الأسئلة</span>
+        <span class="pill" data-test="quiz-code-pill">كود: —</span>
+      </div>
+      <div class="top-right">
+        <span class="pill" data-test="phase-pill">اللوبي</span>
+        <span class="pill" data-test="players-count">اللاعبين: 0</span>
+        <span class="pill" data-test="answered-count">جاوبوا: 0</span>
+        <span class="badge-admin" data-test="admin-badge"><span class="dot" id="adminDot">أ</span><span id="adminName">أدمن</span></span>
+        <a class="btn ghost" href="/admin" data-test="back-library">المسابقات</a>
+      </div>
+    </header>
+
+    <div class="host-main">
+      <div class="stage" id="stage"></div>
+      <aside class="side">
+        <div class="card" style="display:flex;flex-direction:column;gap:.5rem;min-height:0;flex:1">
+          <h3>اللاعبين</h3>
+          <div class="players-list" data-test="players-list"></div>
+          <div data-test="blocked-box" style="display:none">
+            <h3 style="margin-top:.5rem">اللي وقفتهم</h3>
+            <div class="players-list" data-test="blocked-list" style="flex:none;max-height:110px"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="settings">
+            <label>مدة السؤال (ثانية)</label>
+            <div class="line">
+              <input type="number" min="3" max="300" step="1" value="10" id="durInput" data-test="duration-input" />
+              <button class="btn ghost" id="durSave" data-test="duration-save">احفظ</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="confetti" id="confetti"></div>
+  <div class="toast" id="toast"></div>
+  <script src="/assets/host.js"></script>
+</body>
+</html>

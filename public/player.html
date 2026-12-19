@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff7ea" />
+  <title>لعبة الأسئلة</title>
+  <link rel="stylesheet" href="/assets/theme.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎉</text></svg>" />
+</head>
+<body>
+  <div class="app player" id="app">
+
+    <!-- كود المسابقة -->
+    <section class="screen active" id="screen-code" style="display:flex;flex-direction:column">
+      <div class="join-wrap">
+        <div style="font-size:3rem">🎫</div>
+        <h1>اكتب كود المسابقة</h1>
+        <p style="color:#5b5382;font-weight:600;margin:0">الكود اللي على شاشة الهوست</p>
+        <input id="codeInput" class="input" style="max-width:320px;text-align:center;font-size:1.8rem;letter-spacing:6px;direction:ltr;text-transform:uppercase" maxlength="6" placeholder="ABCD" data-test="code-input" />
+        <button class="btn" id="codeBtn" data-test="code-btn">كمّل ➡️</button>
+        <div class="err" id="codeError" data-test="code-error"></div>
+      </div>
+    </section>
+
+    <!-- الاسم -->
+    <section class="screen" id="screen-join">
+      <div class="join-wrap">
+        <div style="font-size:3rem">🎉</div>
+        <h1>لعبة الأسئلة</h1>
+        <div class="quiz-tag" data-test="quiz-tag">مسابقة</div>
+        <p style="color:#5b5382;font-weight:600;margin:0">اكتب اسمك ويلا ندخل نلعب</p>
+        <input id="nameInput" class="input" style="max-width:340px;text-align:center;font-size:1.3rem" placeholder="اسمك إيه؟" autocomplete="off" maxlength="20" data-test="name-input" />
+        <button class="btn" id="joinBtn" data-test="join-btn">يلا نلعب 🚀</button>
+        <div class="err" id="joinError" data-test="join-error"></div>
+      </div>
+    </section>
+
+    <!-- اللوبي -->
+    <section class="screen" id="screen-lobby">
+      <div class="lobby-wrap">
+        <div style="font-size:2.8rem">👋</div>
+        <div class="hello" data-test="hello">أهلاً</div>
+        <p style="color:#5b5382;font-weight:600;margin:0">استنى الهوست يبدأ اللعبة</p>
+        <div class="wait-dots"><span></span><span></span><span></span></div>
+        <div class="pill" data-test="lobby-count">معاك في اللعبة: 1</div>
+      </div>
+    </section>
+
+    <!-- السؤال -->
+    <section class="screen" id="screen-question">
+      <div class="q-top">
+        <div class="pill" data-test="q-count">سؤال 1 من 10</div>
+        <div class="ring" id="ring" data-test="timer"><b data-test="timer-num">10</b></div>
+      </div>
+      <p class="q-text" data-test="question-text">…</p>
+      <div class="answers" id="answers" data-test="answers"></div>
+      <div class="waiting-note" data-test="answer-note"></div>
+    </section>
+
+    <!-- الإجابة -->
+    <section class="screen" id="screen-reveal">
+      <div class="reveal-wrap">
+        <div class="feedback-big" data-test="feedback">صح!</div>
+        <div class="correct-line" data-test="correct-line">الإجابة الصح: …</div>
+        <div class="points-big" data-test="points">+0</div>
+        <div class="stat-row">
+          <div class="stat"><span>مجموع نقاطك</span><b data-test="score">0</b></div>
+          <div class="stat"><span>ترتيبك</span><b data-test="rank">-</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- الترتيب -->
+    <section class="screen" id="screen-scoreboard">
+      <div class="board-wrap">
+        <div class="board-title">🏆 الترتيب</div>
+        <div id="board"></div>
+      </div>
+    </section>
+
+    <!-- النهاية -->
+    <section class="screen" id="screen-final">
+      <div class="final-wrap">
+        <div class="trophy">🏆</div>
+        <div class="feedback-big" data-test="final-title">خلصنا!</div>
+        <div class="correct-line" data-test="final-line">…</div>
+        <div class="stat-row">
+          <div class="stat"><span>نقاطك</span><b data-test="final-score">0</b></div>
+          <div class="stat"><span>ترتيبك</span><b data-test="final-rank">-</b></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="overlay" id="blockedOverlay" data-test="blocked">
+    <div class="big">🚫</div>
+    <h2 style="margin:0;font-size:1.9rem">تم إيقافك</h2>
+    <p style="margin:0;font-weight:600">الهوست وقّفك عن اللعبة. كلّم الهوست لو ده حصل بالغلط.</p>
+  </div>
+
+  <div class="confetti" id="confetti"></div>
+  <div class="toast" id="toast"></div>
+  <script src="/assets/player.js"></script>
+</body>
+</html>
