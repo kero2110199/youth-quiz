@@ -148,8 +148,10 @@ const RUN = new Map(); // quizId -> runtime
 function rt(quizId) {
   let r = RUN.get(quizId);
   if (!r) {
+    const qz = findQuiz(quizId);
+    const dv = qz && Number.isFinite(qz.duration) ? qz.duration : 15;
     r = {
-      phase: 'lobby', qIndex: -1, duration: 15, qStart: 0, qEnd: 0,
+      phase: 'lobby', qIndex: -1, duration: dv, qStart: 0, qEnd: 0,
       players: new Map(), blocked: new Map(), answers: new Map(),
       clients: new Set(), timer: null,
     };
@@ -401,6 +403,7 @@ const server = http.createServer(async (req, res) => {
   try {
     /* ---------- صفحات ---------- */
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC, 'admin.html'));
+    if (req.method === 'GET' && /^\/admin\/quiz\/[A-Za-z0-9]+$/.test(p)) return serveFile(res, path.join(PUBLIC, 'quiz.html'));
     if (req.method === 'GET' && (p === '/host' || p === '/host/')) return serveFile(res, path.join(PUBLIC, 'host.html'));
     if (req.method === 'GET' && (p === '/' || p === '/index.html' || p.startsWith('/j/'))) {
       return serveFile(res, path.join(PUBLIC, 'player.html'));
@@ -480,6 +483,23 @@ const server = http.createServer(async (req, res) => {
         joinBase: joinUrls(''),
       });
     }
+    if (req.method === 'GET' && p === '/api/admin/quiz') {
+      if (!sessionFromReq(req)) return json(res, 401, { ok: false });
+      const quiz = findQuiz(url.searchParams.get('id') || '');
+      if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
+      const r = rt(quiz.id);
+      return json(res, 200, {
+        ok: true,
+        quiz: {
+          id: quiz.id, name: quiz.name, code: quiz.code, createdAt: quiz.createdAt,
+          questionCount: quiz.questions.length,
+          duration: Number.isFinite(quiz.duration) ? quiz.duration : 15,
+          questions: quiz.questions,
+          phase: r.phase, playerCount: r.players.size,
+          joinUrls: joinUrls(quiz.code),
+        },
+      });
+    }
     if (req.method === 'POST' && p === '/api/admin/quizzes') {
       const body = await readBody(req);
       const name = String(body.name || '').trim() || 'مسابقة جديدة';
@@ -511,6 +531,16 @@ const server = http.createServer(async (req, res) => {
         quiz.code = uniqueCode();
         saveStore();
         return json(res, 200, { ok: true, code: quiz.code });
+      }
+      if (action === 'duration') {
+        const d = Number(body.seconds);
+        if (!Number.isFinite(d) || d < 3 || d > 300) return json(res, 400, { ok: false, error: 'من ٣ لـ ٣٠٠ ثانية' });
+        quiz.duration = Math.round(d);
+        saveStore();
+        const r = rt(quiz.id);
+        r.duration = quiz.duration;
+        broadcast(quiz);
+        return json(res, 200, { ok: true, duration: quiz.duration });
       }
       if (action === 'questions') {
         try {

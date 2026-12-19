@@ -81,7 +81,7 @@
 
     if (fresh) { renderedKey = key; stopTick(); }
 
-    if (snap.phase === 'lobby') renderLobby(fresh);
+    if (snap.phase === 'lobby') { renderLobby(fresh); renderLobbyPlayers(); }
     else if (snap.phase === 'question') renderQuestion(fresh);
     else if (snap.phase === 'reveal') renderReveal(fresh);
     else if (snap.phase === 'scoreboard') renderScoreboard();
@@ -130,7 +130,22 @@
           </div>
         </div>
         ${primary('ابدأ اللعب 🚀', 'start')}
+        <div class="lobby-players-wrap">
+          <div class="lobby-players-title"><span class="pill" data-test="lobby-count">دخلوا: 0</span> اللي دخلوا لحد دلوقتي</div>
+          <div class="lobby-players" data-test="lobby-players"></div>
+        </div>
       </div>`;
+  }
+
+  function renderLobbyPlayers() {
+    const box = $('[data-test="lobby-players"]');
+    if (!box) return;
+    const players = snap.players || [];
+    const cnt = $('[data-test="lobby-count"]');
+    if (cnt) cnt.textContent = 'دخلوا: ' + players.length;
+    box.innerHTML = players.length
+      ? players.map((p) => `<span class="lobby-player${p.answered ? ' ok' : ''}">${esc(p.name)}${p.answered ? ' ✓' : ''}</span>`).join('')
+      : '<span class="lobby-players-empty">لسه محدش دخل — ابعت اللينك أو الـ QR</span>';
   }
 
   function renderQuestion(fresh) {
@@ -263,7 +278,7 @@
       const el = document.createElement('div');
       el.className = 'pchip' + (p.answered ? ' ok' : '');
       el.dataset.player = p.id;
-      el.innerHTML = `<span class="nm">${esc(p.name)}</span><span class="sc">${p.score}</span>
+      el.innerHTML = `<span class="nm">${p.answered ? '✓ ' : ''}${esc(p.name)}</span><span class="sc">${p.score}</span>
         <button class="mini" data-block="${p.id}" data-test="block-${p.id}">وقف</button>`;
       el.querySelector('[data-block]').addEventListener('click', () => host('block', { playerId: p.id, blocked: true }));
       list.appendChild(el);

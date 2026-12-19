@@ -130,48 +130,16 @@
         ${phaseLabel ? `<span class="pill" style="font-size:.8rem">${phaseLabel}</span>` : ''}
       </div>
       <div class="qcard-actions">
-        <a class="btn" href="/host?quiz=${encodeURIComponent(q.id)}" data-act="open">افتح المسابقة 🎬</a>
-        <label class="btn ghost file-btn">حمّل أسئلة<input type="file" accept=".json,application/json" data-act="upload" /></label>
-        <button class="btn ghost" data-act="rename">غيّر الاسم</button>
-        <button class="btn ghost" data-act="newcode">كود جديد</button>
-        <button class="btn ghost danger" data-act="delete">حذف</button>
+        <a class="btn" href="/admin/quiz/${encodeURIComponent(q.id)}" data-act="open">افتح المسابقة 🎬</a>
       </div>`;
 
     el.querySelector('[data-act="copy"]').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(joinUrl); toast('اللينك اتنسخ ✅'); }
       catch (_) { toast(joinUrl); }
     });
-    el.querySelector('[data-act="rename"]').addEventListener('click', async () => {
-      const name = prompt('الاسم الجديد للمسابقة:', q.name);
-      if (!name) return;
-      await api('/api/admin/quiz', { method: 'POST', body: JSON.stringify({ id: q.id, action: 'rename', name }) });
-      loadQuizzes();
-    });
-    el.querySelector('[data-act="newcode"]').addEventListener('click', async () => {
-      if (!confirm('كود الدخول هيتغير — اللينك القديم مش هيشتغل. نكمل؟')) return;
-      const { ok, data } = await api('/api/admin/quiz', { method: 'POST', body: JSON.stringify({ id: q.id, action: 'newcode' }) });
-      if (ok) { toast('الكود الجديد: ' + data.code); loadQuizzes(); }
-    });
-    el.querySelector('[data-act="delete"]').addEventListener('click', async () => {
-      if (!confirm(`نمسح مسابقة «${q.name}»؟ مفيش رجوع.`)) return;
-      await api('/api/admin/quiz', { method: 'POST', body: JSON.stringify({ id: q.id, action: 'delete' }) });
-      loadQuizzes();
-    });
-    el.querySelector('[data-act="upload"]').addEventListener('change', async (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      try {
-        const parsed = JSON.parse(await f.text());
-        const { ok, data } = await api('/api/admin/quiz', {
-          method: 'POST',
-          body: JSON.stringify({ id: q.id, action: 'questions', questions: parsed }),
-        });
-        if (ok) { toast('تحمّل ' + data.count + ' سؤال ✅'); loadQuizzes(); }
-        else toast(data.error || 'الملف مش مظبوط');
-      } catch (_) {
-        toast('الملف مش JSON صح');
-      }
-      e.target.value = '';
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, label')) return;
+      location.href = '/admin/quiz/' + encodeURIComponent(q.id);
     });
     return el;
   }
