@@ -898,7 +898,8 @@ body::after {
     margin: 0;
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
   }
-  .app.host .stage-center { justify-content: flex-start; gap: 0.55rem; padding: 0.2rem 0 0; }
+  .app.host .stage, .app.host .stage-center { flex: 0 0 auto; }
+  .app.host .stage-center { justify-content: flex-start; gap: 0.55rem; padding: 0.2rem 0 0.4rem; }
   .app.host .stage-center h2 { font-size: 1.15rem; margin: 0; }
   .app.host .qr-card { gap: 0.5rem; padding: 0.6rem 0.8rem; border-radius: 22px; }
   .app.host .qr-box { width: min(46vw, 180px); height: min(46vw, 180px); padding: 8px; border-radius: 16px; }
