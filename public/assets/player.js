@@ -20,6 +20,16 @@
   let renderedKey = '';
   let raf = 0;
   let beeped = -1;
+  const BOARD_LIMIT = 5;
+  let muted = false;
+  try { muted = localStorage.getItem('quiz-mute') === '1'; } catch (_) {}
+  function applyMute() {
+    const b = $('#muteBtn');
+    if (!b) return;
+    b.textContent = muted ? '🔇' : '🔊';
+    b.classList.toggle('is-muted', muted);
+    b.setAttribute('aria-label', muted ? 'تشغيل الصوت' : 'كتم الصوت');
+  }
   let myChoice = null;
   let joinedOnce = false;
   let gotState = false;
@@ -42,6 +52,7 @@
 
   let ac = null;
   function tone(freq, dur = 0.12, type = 'sine', vol = 0.16, when = 0) {
+    if (muted) return;
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       const o = ac.createOscillator(), g = ac.createGain();
@@ -138,6 +149,13 @@
     }
   }
   $('#joinBtn').addEventListener('click', join);
+  $('#muteBtn').addEventListener('click', () => {
+    muted = !muted;
+    try { localStorage.setItem('quiz-mute', muted ? '1' : '0'); } catch (_) {}
+    applyMute();
+    if (!muted) tone(720, 0.08, 'sine', 0.14);
+  });
+  applyMute();
   $('#connRetry').addEventListener('click', () => {
     showConn('بنحاول تاني…');
     connFetched = false;
@@ -347,7 +365,9 @@
     const box = $('#board');
     const meId = snap.me && snap.me.id;
     box.innerHTML = '';
-    (snap.leaderboard || []).forEach((p, i) => {
+    const all = snap.leaderboard || [];
+    const top = all.slice(0, BOARD_LIMIT);
+    top.forEach((p, i) => {
       const row = document.createElement('div');
       row.className = 'row' + (p.id === meId ? ' me' : '');
       row.style.animationDelay = (i * 0.03) + 's';
@@ -356,7 +376,21 @@
         <div class="nm">${esc(p.name)}${p.id === meId ? ' (انت)' : ''}</div><div class="sc">${p.score}</div>`;
       box.appendChild(row);
     });
-    if (!(snap.leaderboard || []).length) box.innerHTML = '<div class="row"><div class="nm">لسه مفيش لاعبين</div></div>';
+    if (all.length > BOARD_LIMIT) {
+      const note = document.createElement('div');
+      note.className = 'board-note';
+      note.textContent = 'باقي ' + (all.length - BOARD_LIMIT) + ' لاعب في الترتيب';
+      box.appendChild(note);
+      const me = all.find((p) => p.id === meId);
+      const myRank = all.findIndex((p) => p.id === meId) + 1;
+      if (me && myRank > BOARD_LIMIT) {
+        const mine = document.createElement('div');
+        mine.className = 'row me';
+        mine.innerHTML = `<div class="rank"><span class="medal">${myRank}</span></div><div class="nm">${esc(me.name)} (انت)</div><div class="sc">${me.score}</div>`;
+        box.appendChild(mine);
+      }
+    }
+    if (!all.length) box.innerHTML = '<div class="row"><div class="nm">لسه مفيش لاعبين</div></div>';
   }
 
   function renderFinal(fresh) {

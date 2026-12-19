@@ -138,6 +138,41 @@ async function commitStore() {
   return lastCommit;
 }
 
+/* ---------- فلتر الألفاظ (ملف منفصل سهل التزويد) ---------- */
+const BANNED_FILE = path.join(DATA_DIR, 'banned-words.json');
+let bannedWords = { exact: [], contains: [] };
+try {
+  const b = readJSON(BANNED_FILE, null);
+  if (b && Array.isArray(b.exact) && Array.isArray(b.contains)) bannedWords = { exact: b.exact.map(String), contains: b.contains.map(String) };
+} catch (_) {}
+
+function normalizeArabic(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function nameIsBanned(name) {
+  const norm = normalizeArabic(name);
+  const tokens = norm.split(' ').filter(Boolean);
+  const squashed = norm.replace(/ /g, '');
+  for (const w of bannedWords.exact) {
+    const nw = normalizeArabic(w).replace(/ /g, '');
+    if (!nw) continue;
+    if (tokens.includes(nw) || squashed === nw) return true;
+  }
+  for (const w of bannedWords.contains) {
+    const nw = normalizeArabic(w).replace(/ /g, '');
+    if (nw && squashed.includes(nw)) return true;
+  }
+  return false;
+}
+
 /* عند التشغيل: هات أحدث نسخة محفوظة على GitHub (مش نسخة الصورة القديمة) */
 async function syncStoreFromGitHub() {
   if (!GH.token) return;
@@ -631,7 +666,12 @@ const server = http.createServer(async (req, res) => {
       if (!quiz) return json(res, 404, { ok: false, error: 'الكود غلط — اتأكد من الكود اللي على الشاشة' });
       const name = String(body.name || '').trim();
       if (!name) return json(res, 400, { ok: false, error: 'اكتب اسمك الأول' });
+      if (name.length > 20) return json(res, 400, { ok: false, error: 'الاسم طويل أوي — ٢٠ حرف كفاية' });
+      if (nameIsBanned(name)) return json(res, 400, { ok: false, error: 'الاسم ده مش مناسب — اختار اسم تاني' });
       const r = rt(quiz.id);
+      const wanted = name.toLowerCase();
+      const dup = [...r.players.values()].some((p) => String(p.name || '').trim().toLowerCase() === wanted);
+      if (dup) return json(res, 409, { ok: false, error: 'الاسم ده موجود، اختار اسم تاني' });
       if (r.phase === 'final') resetGame(quiz, r);
       const player = newPlayer(name);
       r.players.set(player.id, player);

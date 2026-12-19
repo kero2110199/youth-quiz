@@ -16,6 +16,15 @@
   let boardTimer = null;
   let boardScheduledFor = '';
   const AUTO_BOARD_MS = 7000;
+  const BOARD_LIMIT = 5;
+  let muted = false;
+  try { muted = localStorage.getItem('quiz-mute') === '1'; } catch (_) {}
+  function applyMute() {
+    const b = $('#muteBtn');
+    if (!b) return;
+    b.textContent = muted ? '🔇' : '🔊';
+    b.classList.toggle('is-muted', muted);
+  }
 
   function toast(msg, ms = 2600) {
     const t = $('#toast');
@@ -228,7 +237,8 @@
     const box = $('[data-test="host-board"]');
     if (!box) return;
     box.innerHTML = '';
-    (snap.leaderboard || []).forEach((p, i) => {
+    const all = snap.leaderboard || [];
+    all.slice(0, BOARD_LIMIT).forEach((p, i) => {
       const row = document.createElement('div');
       row.className = 'host-row';
       row.style.animationDelay = (i * 0.03) + 's';
@@ -236,7 +246,13 @@
       row.innerHTML = `<div class="rank">${medal}</div><div class="nm">${esc(p.name)}</div><div class="sc">${p.score}</div>`;
       box.appendChild(row);
     });
-    if (!(snap.leaderboard || []).length) box.innerHTML = '<div class="host-row"><div class="nm">لسه مفيش لاعبين</div></div>';
+    if (all.length > BOARD_LIMIT) {
+      const note = document.createElement('div');
+      note.className = 'board-note';
+      note.textContent = 'أعلى ' + BOARD_LIMIT + ' من ' + all.length + ' لاعب';
+      box.appendChild(note);
+    }
+    if (!all.length) box.innerHTML = '<div class="host-row"><div class="nm">لسه مفيش لاعبين</div></div>';
   }
 
   function renderFinal(fresh) {
@@ -349,5 +365,11 @@
     toast('مدة السؤال بقت ' + v + ' ثانية');
   });
 
+  $('#muteBtn').addEventListener('click', () => {
+    muted = !muted;
+    try { localStorage.setItem('quiz-mute', muted ? '1' : '0'); } catch (_) {}
+    applyMute();
+  });
+  applyMute();
   boot();
 })();
