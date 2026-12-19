@@ -862,3 +862,8 @@ body::after {
 @media (max-width: 600px) {
   .topbar .badge-admin, .topbar [data-test="answered-count"], .topbar [data-test="phase-pill"] { display: none; }
 }
+
+/* ---------- شريط «بنوصل…» ---------- */
+.conn-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 60; display: none; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.7rem 1rem; background: rgba(25, 14, 60, 0.96); border-top: 1px solid var(--stroke); font-size: 1rem; font-weight: 700; flex-wrap: wrap; }
+.conn-bar.show { display: flex; }
+.conn-bar .btn { font-size: 0.95rem; padding: 0.45rem 0.9rem; }

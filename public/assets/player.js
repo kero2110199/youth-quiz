@@ -22,6 +22,9 @@
   let beeped = -1;
   let myChoice = null;
   let joinedOnce = false;
+  let gotState = false;
+  let connTimer = null;
+  let connFetched = false;
 
   function show(name) {
     document.querySelectorAll('.screen').forEach((el) => { el.classList.remove('active'); el.style.display = ''; });
@@ -73,6 +76,7 @@
   function step() {
     if (!code) { show('code'); bootDone(); return; }
     if (!me) { show('join'); bootDone(); loadQuizName(); return; }
+    bootDone();
     connect();
   }
 
@@ -121,6 +125,12 @@
       sessionStorage.setItem('quiz-me', JSON.stringify(me));
       quizName = d.quizName || quizName;
       tone(520, 0.09, 'sine', 0.12);
+      btn.disabled = false;
+      /* بننقل الشاشة فورًا — مش مستنيين أي event من السيرفر */
+      show('lobby');
+      $('[data-test="hello"]').textContent = 'أهلاً ' + me.name;
+      $('[data-test="lobby-count"]').textContent = 'معاك في اللعبة: 1';
+      bootDone();
       connect();
     } catch (e) {
       errBox.textContent = e.message || 'في مشكلة في الاتصال';
@@ -128,15 +138,67 @@
     }
   }
   $('#joinBtn').addEventListener('click', join);
+  $('#connRetry').addEventListener('click', () => {
+    showConn('بنحاول تاني…');
+    connFetched = false;
+    connect();
+    setTimeout(fetchStateOnce, 1200);
+  });
   $('#nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+
+  /* ---------- شريط الاتصال + بديل لو الـSSE اتأخر ---------- */
+  function showConn(msg) {
+    const bar = $('#connBar');
+    if (!bar) return;
+    $('#connMsg').textContent = msg || 'بنوصل للسيرفر…';
+    bar.classList.add('show');
+  }
+  function hideConn() {
+    const bar = $('#connBar');
+    if (bar) bar.classList.remove('show');
+  }
+  async function fetchStateOnce() {
+    if (!me || connFetched) return;
+    connFetched = true;
+    try {
+      const r = await fetch(`/api/state?role=player&code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(me.playerId)}`, { cache: 'no-store' });
+      const d = await r.json().catch(() => null);
+      if (d && d.blocked) { $('#blockedOverlay').classList.add('active'); hideConn(); return; }
+      if (!r.ok || !d || d.gone) {
+        sessionStorage.removeItem('quiz-me');
+        me = null;
+        es && es.close();
+        hideConn();
+        show('join');
+        return;
+      }
+      gotState = true;
+      joinedOnce = true;
+      snap = d;
+      offset = snap.serverNow - Date.now();
+      hideConn();
+      render();
+    } catch (_) {
+      connFetched = false;
+      showConn('مش عارفين نوصل — دوس جرّب تاني');
+    }
+  }
 
   /* ---------- الاتصال ---------- */
   function connect() {
-    if (!me) { show('join'); return; }
+    if (!me) { show('join'); bootDone(); return; }
     if (es) es.close();
+    gotState = false;
+    connFetched = false;
     es = new EventSource(`/api/events?role=player&code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(me.playerId)}&token=${encodeURIComponent(me.token)}`);
+    es.onopen = () => { hideConn(); };
+    clearTimeout(connTimer);
+    connTimer = setTimeout(() => { if (!gotState) { showConn('بنوصل للسيرفر…'); fetchStateOnce(); } }, 3500);
     es.addEventListener('state', (ev) => {
       joinedOnce = true;
+      gotState = true;
+      clearTimeout(connTimer);
+      hideConn();
       snap = JSON.parse(ev.data);
       offset = snap.serverNow - Date.now();
       render();
@@ -144,7 +206,8 @@
     es.addEventListener('blocked', () => $('#blockedOverlay').classList.add('active'));
     es.addEventListener('unblocked', () => { $('#blockedOverlay').classList.remove('active'); toast('رجعت تاني للعبة 🎉'); });
     es.onerror = async () => {
-      if (joinedOnce) return;
+      if (!gotState) { showConn('بنوصل للسيرفر…'); fetchStateOnce(); return; }
+      showConn('الاتصال اتقطع — بنحاول نوصل تاني…');
       try {
         const r = await fetch(`/api/state?role=player&code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(me.playerId)}`);
         const d = await r.json();
@@ -162,6 +225,7 @@
   /* ---------- الرسم ---------- */
   function render() {
     if (!snap) return;
+    bootDone();
     if (snap.blocked) { $('#blockedOverlay').classList.add('active'); return; }
     $('#blockedOverlay').classList.remove('active');
     if (snap.gone) { sessionStorage.removeItem('quiz-me'); me = null; es && es.close(); show('join'); return; }
