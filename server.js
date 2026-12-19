@@ -149,7 +149,7 @@ function rt(quizId) {
   let r = RUN.get(quizId);
   if (!r) {
     r = {
-      phase: 'lobby', qIndex: -1, duration: 10, qStart: 0, qEnd: 0,
+      phase: 'lobby', qIndex: -1, duration: 15, qStart: 0, qEnd: 0,
       players: new Map(), blocked: new Map(), answers: new Map(),
       clients: new Set(), timer: null,
     };
