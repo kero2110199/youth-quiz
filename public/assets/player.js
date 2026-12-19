@@ -203,6 +203,14 @@
       offset = snap.serverNow - Date.now();
       render();
     });
+    es.addEventListener('gone', () => {
+      sessionStorage.removeItem('quiz-me');
+      me = null;
+      es && es.close();
+      hideConn();
+      show('join');
+      toast('الهوست شالك من الغرفة');
+    });
     es.addEventListener('blocked', () => $('#blockedOverlay').classList.add('active'));
     es.addEventListener('unblocked', () => { $('#blockedOverlay').classList.remove('active'); toast('رجعت تاني للعبة 🎉'); });
     es.onerror = async () => {

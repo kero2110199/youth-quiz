@@ -38,6 +38,50 @@
     if (window.bootDone) window.bootDone();
   }
 
+  /* ---------- كارت «اللي دخلوا» (لحظي عبر SSE) ---------- */
+  let esLive = null;
+  let playersNow = [];
+
+  function renderPlayers(players) {
+    playersNow = players || [];
+    const cnt = $('[data-test="players-count"]');
+    if (cnt) cnt.textContent = 'دخلوا: ' + playersNow.length;
+    const box = $('[data-test="players-rows"]');
+    if (!box) return;
+    if (!playersNow.length) { box.innerHTML = '<div class="players-empty">لسه محدش دخل — ابعت اللينك أو الـ QR</div>'; return; }
+    box.innerHTML = '';
+    playersNow.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = 'prow' + (p.answered ? ' ok' : '');
+      row.dataset.playerId = p.id;
+      row.innerHTML = `<span class="pname">${esc(p.name)}</span>
+        <span class="pscore">${p.score || 0}</span>
+        <button class="mini danger" data-kick data-test="kick-${p.id}">شيله</button>`;
+      row.querySelector('[data-kick]').addEventListener('click', async () => {
+        if (!confirm('نشيل ' + p.name + ' من الغرفة؟')) return;
+        try {
+          await api('/api/admin/quiz', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: quizId, action: 'kick', playerId: p.id }) });
+          toast('اتشال ' + p.name);
+        } catch (e) { toast(e.message); }
+      });
+      box.appendChild(row);
+    });
+  }
+
+  function connectLive() {
+    if (!quiz) return;
+    if (esLive) esLive.close();
+    esLive = new EventSource('/api/events?role=host&code=' + encodeURIComponent(quiz.code));
+    esLive.addEventListener('state', (ev) => {
+      try { const snap = JSON.parse(ev.data); renderPlayers(snap.players); } catch (_) {}
+    });
+    esLive.onerror = () => { /* EventSource بيرجع لوحده */ };
+    fetch('/api/state?role=host&code=' + encodeURIComponent(quiz.code), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && d.players) renderPlayers(d.players); })
+      .catch(() => {});
+  }
+
   /* ---------- محرر الأسئلة ---------- */
   let draft = [];
 
@@ -145,6 +189,7 @@
     render();
     renderEditor();
     renderPersist();
+    if (!esLive) connectLive();
   }
 
   $('#durSave').addEventListener('click', async () => {

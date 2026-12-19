@@ -585,6 +585,19 @@ const server = http.createServer(async (req, res) => {
         commitStore();
         return json(res, 200, { ok: true, code: quiz.code });
       }
+      if (action === 'kick') {
+        const pid = String(body.playerId || '');
+        const r = rt(quiz.id);
+        const player = r.players.get(pid);
+        if (!player) return json(res, 404, { ok: false, error: 'اللاعب مش موجود' });
+        for (const c of Array.from(r.clients)) {
+          if (c.role === 'player' && c.playerId === pid) { send(c, 'gone', { name: player.name }); try { c.res.end(); } catch (_) {} r.clients.delete(c); }
+        }
+        r.players.delete(pid);
+        r.answers.delete(pid);
+        broadcast(quiz);
+        return json(res, 200, { ok: true, removed: player.name });
+      }
       if (action === 'duration') {
         const d = Number(body.seconds);
         if (!Number.isFinite(d) || d < 3 || d > 300) return json(res, 400, { ok: false, error: 'من ٣ لـ ٣٠٠ ثانية' });
