@@ -1,11 +1,5 @@
 /* ============ لعبة الأسئلة — الستايل المشترك ============ */
 @font-face {
-  font-family: 'EmojiX';
-  src: url('/fonts/emoji.woff2') format('woff2');
-  font-display: swap;
-}
-
-@font-face {
   font-family: 'CairoX';
   src: url('/fonts/Cairo-ExtraBold-arabic.woff2') format('woff2');
   font-weight: 800;
@@ -45,7 +39,7 @@
   --card-2: rgba(255, 255, 255, 0.14);
   --stroke: rgba(255, 255, 255, 0.18);
   --radius: 26px;
-  --font: 'CairoX', 'Noto Sans Arabic', 'Segoe UI', system-ui, 'EmojiX', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif;
+  --font: 'CairoX', 'Noto Sans Arabic', 'Segoe UI', system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
 }
 
 * { box-sizing: border-box; }

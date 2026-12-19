@@ -90,6 +90,7 @@
     renderPlayers();
     syncDuration();
     maybeAutoBoard();
+    try { if (window.bootDone) window.bootDone(); } catch (_) {}
   }
 
   /* بعد ما الإجابة الصح تظهر، الترتيب ييجي لوحده بعد ~٧ ثواني (مرة واحدة لكل سؤال) */

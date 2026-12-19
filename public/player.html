@@ -5,10 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#fff7ea" />
   <title>لعبة الأسئلة</title>
+  <style>
+    html,body{margin:0;height:100%;background:linear-gradient(160deg,#190e3c 0%,#241155 45%,#0d2b46 100%);color:#fff}
+    #boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(160deg,#190e3c 0%,#241155 45%,#0d2b46 100%);font-family:system-ui,'Segoe UI',sans-serif;font-weight:700;font-size:1.15rem;text-align:center;padding:24px}
+    #boot .spin{width:40px;height:40px;border-radius:50%;border:4px solid rgba(255,255,255,.22);border-top-color:#ffd166;animation:bspin .9s linear infinite}
+    #boot .em{font-size:2rem}
+    @keyframes bspin{to{transform:rotate(360deg)}}
+    body.booted #boot{display:none}
+  </style>
+  <link rel="preload" href="/fonts/Cairo-Regular-arabic.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/assets/theme.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎉</text></svg>" />
 </head>
 <body>
+  <div id="boot" role="status" aria-live="polite">
+    <div class="em">🎯</div>
+    <div class="spin"></div>
+    <div>بنجهز اللعبة…</div>
+    <div style="opacity:.65;font-weight:600;font-size:.9rem">لو دي أول مرة، السيرفر بيصحى — ثواني بس</div>
+  </div>
+  <script>
+    window.bootDone = function () { document.body.classList.add('booted'); };
+    setTimeout(function () { window.bootDone(); }, 60000);
+  </script>
+
   <div class="app player" id="app">
 
     <!-- كود المسابقة -->

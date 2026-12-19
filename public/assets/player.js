@@ -35,6 +35,8 @@
     toast._t = setTimeout(() => t.classList.remove('show'), ms);
   }
 
+  const bootDone = () => { try { if (window.bootDone) window.bootDone(); } catch (_) {} };
+
   let ac = null;
   function tone(freq, dur = 0.12, type = 'sine', vol = 0.16, when = 0) {
     try {
@@ -69,8 +71,8 @@
 
   /* ---------- خطوات الدخول ---------- */
   function step() {
-    if (!code) { show('code'); return; }
-    if (!me) { show('join'); loadQuizName(); return; }
+    if (!code) { show('code'); bootDone(); return; }
+    if (!me) { show('join'); bootDone(); loadQuizName(); return; }
     connect();
   }
 
