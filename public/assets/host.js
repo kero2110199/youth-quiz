@@ -13,6 +13,9 @@
   let renderedKey = '';
   let tick = null;
   let user = '';
+  let boardTimer = null;
+  let boardScheduledFor = '';
+  const AUTO_BOARD_MS = 7000;
 
   function toast(msg, ms = 2600) {
     const t = $('#toast');
@@ -86,6 +89,23 @@
 
     renderPlayers();
     syncDuration();
+    maybeAutoBoard();
+  }
+
+  /* بعد ما الإجابة الصح تظهر، الترتيب ييجي لوحده بعد ~٧ ثواني (مرة واحدة لكل سؤال) */
+  function clearBoardTimer() { if (boardTimer) { clearTimeout(boardTimer); boardTimer = null; } }
+  function maybeAutoBoard() {
+    if (!snap) return;
+    if (snap.phase !== 'reveal') { clearBoardTimer(); boardScheduledFor = ''; return; }
+    const key = String(snap.qIndex);
+    if (boardScheduledFor === key) return;
+    boardScheduledFor = key;
+    clearBoardTimer();
+    boardTimer = setTimeout(() => {
+      boardTimer = null;
+      if (!snap || snap.phase !== 'reveal') return;
+      host('scoreboard');
+    }, AUTO_BOARD_MS);
   }
 
   const stage = () => $('#stage');
@@ -301,6 +321,7 @@
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
+    if (btn.dataset.action === 'scoreboard') clearBoardTimer();
     btn.disabled = true;
     host(btn.dataset.action).finally(() => { btn.disabled = false; });
   });
