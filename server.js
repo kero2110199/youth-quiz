@@ -138,6 +138,23 @@ async function commitStore() {
   return lastCommit;
 }
 
+/* عند التشغيل: هات أحدث نسخة محفوظة على GitHub (مش نسخة الصورة القديمة) */
+async function syncStoreFromGitHub() {
+  if (!GH.token) return;
+  try {
+    const api = `https://api.github.com/repos/${GH.repo}/contents/${GH.path}?ref=${encodeURIComponent(GH.branch)}`;
+    const r = await fetch(api, { headers: { authorization: `Bearer ${GH.token}`, accept: 'application/vnd.github+json', 'user-agent': 'youth-quiz' } });
+    if (!r.ok) { console.log('[sync] GitHub', r.status); return; }
+    const d = await r.json();
+    const parsed = JSON.parse(Buffer.from(d.content, 'base64').toString('utf8'));
+    if (parsed && Array.isArray(parsed.quizzes) && parsed.quizzes.length) {
+      store = parsed;
+      saveStore();
+      console.log('[sync] loaded quiz data from GitHub', d.sha);
+    }
+  } catch (e) { console.log('[sync] failed', String(e.message || e)); }
+}
+
 function uniqueCode() {
   const used = new Set(store.quizzes.map((q) => q.code));
   for (let i = 0; i < 500; i++) { const c = newCode(); if (!used.has(c)) return c; }
@@ -699,6 +716,8 @@ const server = http.createServer(async (req, res) => {
     return json(res, 500, { error: err.message || 'خطأ' });
   }
 });
+
+syncStoreFromGitHub();
 
 server.listen(PORT, '0.0.0.0', () => {
   const urls = joinUrls('');
