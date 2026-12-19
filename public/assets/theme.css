@@ -909,4 +909,8 @@ body::after {
   .app.host .lobby-players { max-height: 20vh; }
   .app.host .host-q { font-size: clamp(1.3rem, 5.2vw, 2rem); padding: 0.7rem 0.9rem; }
   .app.host .host-bar { flex-wrap: wrap; gap: 0.4rem; }
+  .app.host .host-answers { grid-template-columns: 1fr; grid-auto-rows: minmax(62px, auto); align-content: start; gap: 0.5rem; }
+  .app.host .host-answer { font-size: 1.05rem; padding: 0.7rem 0.9rem; border-radius: 18px; box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28); }
+  .app.host .host-answer .shape { font-size: 1.15rem; }
+  .app.host .host-answer .cnt { font-size: 1.1rem; }
 }
