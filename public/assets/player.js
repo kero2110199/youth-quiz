@@ -277,6 +277,8 @@
     if (!q) return;
     $('[data-test="q-count"]').textContent = `سؤال ${snap.qIndex + 1} من ${snap.total}`;
     $('[data-test="question-text"]').textContent = q.text;
+    const qimg = $('[data-test="question-img"]');
+    if (qimg) { if (q.image) { qimg.src = q.image; qimg.style.display = 'block'; } else { qimg.style.display = 'none'; } }
     $('[data-test="answer-note"]').textContent = '';
     const box = $('#answers');
     box.innerHTML = '';
@@ -355,6 +357,8 @@
     fb.textContent = ok ? 'صح! 🎉' : (info.answered ? 'للأسف غلط 😅' : 'الوقت خلص ⏰');
     fb.className = 'feedback-big pop ' + (ok ? 'ok' : 'no');
     $('[data-test="correct-line"]').textContent = 'الإجابة الصح: ' + (q ? q.options[snap.correctIndex] : '');
+    const ex = $('[data-test="explain"]');
+    if (ex) { if (snap.explain) { ex.textContent = snap.explain; ex.style.display = 'block'; } else { ex.style.display = 'none'; } }
     $('[data-test="points"]').textContent = (info.lastPoints > 0 ? '+' : '') + (info.lastPoints || 0) + ' نقطة';
     $('[data-test="score"]').textContent = info.score || 0;
     $('[data-test="rank"]').textContent = info.rank ? info.rank + ' من ' + (info.playerCount || '?') : '-';

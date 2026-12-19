@@ -75,6 +75,11 @@ function normalizeQuestions(raw) {
     const item = { text: String(text), options, correct };
     const d = Number(q.duration);
     if (Number.isFinite(d) && d >= 3 && d <= 300) item.duration = Math.round(d);
+    if (typeof q.image === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(q.image)) {
+      if (q.image.length > 480000) throw new Error(`السؤال رقم ${i + 1}: الصورة كبيرة أوي (لازم أقل من ٣٠٠ كيلو)`);
+      item.image = q.image;
+    }
+    if (typeof q.explain === 'string' && q.explain.trim()) item.explain = q.explain.trim().slice(0, 600);
     out.push(item);
   });
   if (!out.length) throw new Error('مفيش أسئلة في الملف');
@@ -266,13 +271,14 @@ function snapshot(quiz, r, client) {
   };
   if (r.phase === 'question' || r.phase === 'reveal') {
     const q = quiz.questions[r.qIndex];
-    if (q) base.question = { text: q.text, options: q.options, index: r.qIndex };
+    if (q) base.question = { text: q.text, options: q.options, index: r.qIndex, image: q.image || '' };
     if (r.phase === 'question') { base.qEndsAt = r.qEnd; base.qStartedAt = r.qStart; }
   }
   if (r.phase === 'reveal' || r.phase === 'scoreboard' || r.phase === 'final') {
     const q = quiz.questions[r.qIndex];
     if (q) {
       base.correctIndex = q.correct;
+      base.explain = q.explain || '';
       const counts = new Array(q.options.length).fill(0);
       for (const a of r.answers.values()) if (counts[a.choice] !== undefined) counts[a.choice] += 1;
       base.counts = counts;
@@ -366,6 +372,17 @@ function resetGame(quiz, r) {
   r.qIndex = -1;
   r.answers.clear();
   for (const p of r.players.values()) { p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null; }
+  broadcast(quiz);
+}
+
+function replayGame(quiz, r) {
+  clearTimer(r);
+  r.phase = 'lobby';
+  r.qIndex = -1;
+  r.answers.clear();
+  for (const p of r.players.values()) {
+    p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null;
+  }
   broadcast(quiz);
 }
 
@@ -566,6 +583,27 @@ const server = http.createServer(async (req, res) => {
         joinBase: joinUrls(''),
       });
     }
+    if (req.method === 'GET' && p === '/api/admin/export') {
+      const s2 = sessionFromReq(req);
+      if (!s2) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
+      const quiz = findQuiz(String(url.searchParams.get('quiz') || '')) || findQuizByCode(url.searchParams.get('code'));
+      if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
+      const r = rt(quiz.id);
+      const rows = ranked(r).map((pl, i) => [i + 1, pl.name, pl.score, pl.correctCount || 0, quiz.questions.length]);
+      const head = ['الترتيب', 'الاسم', 'النقاط', 'عدد الصح', 'عدد الأسئلة'];
+      const cell = (v) => {
+        const t = String(v == null ? '' : v);
+        return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      };
+      const csv = '\uFEFF' + [head, ...rows].map((line) => line.map(cell).join(',')).join('\r\n') + '\r\n';
+      const fname = 'نتايج-' + String(quiz.name || 'quiz').replace(/[^\p{L}\p{N}_-]+/gu, '-') + '.csv';
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': "attachment; filename=\"" + encodeURIComponent(fname) + "\"; filename*=UTF-8''" + encodeURIComponent(fname),
+        'Cache-Control': 'no-store',
+      });
+      return res.end(csv);
+    }
     if (req.method === 'GET' && p === '/api/admin/quiz') {
       if (!sessionFromReq(req)) return json(res, 401, { ok: false });
       const quiz = findQuiz(url.searchParams.get('id') || '');
@@ -739,6 +777,7 @@ const server = http.createServer(async (req, res) => {
         case 'next': nextQuestion(quiz, r); break;
         case 'scoreboard': if (r.phase === 'reveal') { r.phase = 'scoreboard'; broadcast(quiz); } break;
         case 'reset': resetGame(quiz, r); break;
+        case 'replay': replayGame(quiz, r); break;
         case 'duration': {
           const d = Number(body.seconds);
           if (Number.isFinite(d) && d >= 3 && d <= 300) { r.duration = Math.round(d); broadcast(quiz); }

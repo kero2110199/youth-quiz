@@ -97,7 +97,42 @@
   let draft = [];
 
   function cloneQuestions(list) {
-    return (list || []).map((q) => ({ text: String(q.text || ''), options: (q.options || []).map(String), correct: Number(q.correct) || 0 }));
+    return (list || []).map((q) => ({
+      text: String(q.text || ''),
+      options: (q.options || []).map(String),
+      correct: Number(q.correct) || 0,
+      image: typeof q.image === 'string' ? q.image : '',
+      explain: typeof q.explain === 'string' ? q.explain : '',
+    }));
+  }
+
+  // ضغط الصورة على الموبايل قبل الرفع: أقصى ١٢٠٠ بكسل وأقل من ٣٠٠ كيلو
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//.test(file.type)) { reject(new Error('الملف مش صورة')); return; }
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const max = 1200;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (w > max || h > max) { const k = Math.min(max / w, max / h); w = Math.round(w * k); h = Math.round(h * k); }
+        const draw = (quality) => {
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          return c.toDataURL('image/jpeg', quality);
+        };
+        let q = 0.82, out = draw(q);
+        while (out.length > 400000 && q > 0.4) { q -= 0.12; out = draw(q); }
+        if (out.length > 460000) { reject(new Error('الصورة كبيرة أوي حتى بعد الضغط — جرّب صورة أصغر')); return; }
+        resolve(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('مش عارفين نقرا الصورة دي')); };
+      img.src = url;
+    });
   }
 
   function renderEditor() {
@@ -116,7 +151,14 @@
           </div>
         </div>
         <input class="qtext" data-test="q-text-${qi}" placeholder="نص السؤال" value="${esc(q.text)}" />
+        <div class="qimg-row">
+          <button class="mini ghost" data-addimg>${q.image ? 'تغيير الصورة' : '+ صورة للسؤال'}</button>
+          ${q.image ? '<button class="mini danger" data-delimg>مسح الصورة</button>' : ''}
+          <input type="file" accept="image/*" hidden data-imgfile />
+          ${q.image ? `<img class="qimg-prev" src="${q.image}" alt="صورة السؤال" />` : '<span class="qrow-hint">الصورة اختيارية — بتتصغّر أوتوماتيك</span>'}
+        </div>
         <div class="opts"></div>
+        <textarea class="qexplain" data-test="q-explain-${qi}" placeholder="شرح يظهر بعد السؤال (اختياري)" rows="2">${esc(q.explain || '')}</textarea>
         <div class="qrow-hint">اختار الدايرة اللي جنب الإجابة الصح</div>`;
       const opts = row.querySelector('.opts');
       q.options.forEach((opt, oi) => {
@@ -139,6 +181,22 @@
         opts.appendChild(l);
       });
       row.querySelector('.qtext').addEventListener('input', (e) => { q.text = e.target.value; });
+      const explainEl = row.querySelector('.qexplain');
+      if (explainEl) explainEl.addEventListener('input', (e) => { q.explain = e.target.value; });
+      const fileEl = row.querySelector('[data-imgfile]');
+      row.querySelector('[data-addimg]').addEventListener('click', () => fileEl.click());
+      fileEl.addEventListener('change', async () => {
+        const f = fileEl.files && fileEl.files[0];
+        if (!f) return;
+        try {
+          toast('بنضغط الصورة…');
+          q.image = await shrinkImage(f);
+          renderEditor();
+          toast('الصورة جاهزة');
+        } catch (err) { toast(err.message || 'مشكلة في الصورة'); }
+      });
+      const delImg = row.querySelector('[data-delimg]');
+      if (delImg) delImg.addEventListener('click', () => { q.image = ''; renderEditor(); });
       row.querySelector('[data-addopt]').addEventListener('click', () => {
         if (q.options.length >= 6) { toast('أقصى حاجة ٦ اختيارات'); return; }
         q.options.push('');
@@ -172,6 +230,7 @@
       if (q.options.length < 2 || q.options.length > 6) throw new Error('السؤال رقم ' + (i + 1) + ': من ٢ لـ ٦ اختيارات');
       q.options.forEach((o, oi) => { if (!String(o).trim()) throw new Error('السؤال رقم ' + (i + 1) + ': الاختيار ' + (oi + 1) + ' فاضي'); });
       if (!(q.correct >= 0 && q.correct < q.options.length)) throw new Error('السؤال رقم ' + (i + 1) + ': حدد الإجابة الصح');
+      if (q.image && q.image.length > 480000) throw new Error('السؤال رقم ' + (i + 1) + ': الصورة كبيرة أوي');
     });
   }
 

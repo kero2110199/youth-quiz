@@ -169,10 +169,13 @@
           <div class="timer-big" data-test="host-timer"><span class="lbl">باقي</span><b data-test="timer-num">–</b><span class="lbl">ثانية</span></div>
           <span class="pill" data-test="live-answered">جاوبوا 0</span>
         </div>
+        <img class="host-qimg" data-test="question-img" alt="" style="display:none" />
         <h1 class="host-q" data-test="question-text"></h1>
         <div class="host-answers" data-test="host-answers"></div>
         <div class="host-bar" style="justify-content:center">${primary('اقفل السؤال واعرض الإجابة ⏱️', 'reveal')}</div>`;
       $('[data-test="question-text"]').textContent = q.text;
+      const qimg = $('[data-test="question-img"]');
+      if (qimg) { if (q.image) { qimg.src = q.image; qimg.style.display = 'block'; } else { qimg.style.display = 'none'; } }
       const box = $('[data-test="host-answers"]');
       q.options.forEach((opt, i) => {
         const d = document.createElement('div');
@@ -200,10 +203,14 @@
           <span class="pill">الإجابة الصح</span>
           <span class="pill" data-test="reveal-answered">جاوبوا 0</span>
         </div>
+        <img class="host-qimg" data-test="question-img" alt="" style="display:none" />
         <h1 class="host-q" data-test="question-text"></h1>
         <div class="host-answers" data-test="host-answers"></div>
+        <div class="host-explain" data-test="host-explain" style="display:none"></div>
         <div class="host-bar" style="justify-content:center">${primary('شوف الترتيب 🏆', 'scoreboard', 'sunny')}</div>`;
       $('[data-test="question-text"]').textContent = q.text;
+      const qimg = $('[data-test="question-img"]');
+      if (qimg) { if (q.image) { qimg.src = q.image; qimg.style.display = 'block'; } else { qimg.style.display = 'none'; } }
       const box = $('[data-test="host-answers"]');
       q.options.forEach((opt, i) => {
         const d = document.createElement('div');
@@ -265,7 +272,11 @@
         <h2 style="margin:0;font-size:2.3rem">مبروك للفايزين!</h2>
         <div class="podium" data-test="podium">${podiumHtml(top)}</div>
         <div class="host-board" style="max-width:640px;width:100%" data-test="host-board"></div>
-        <div style="display:flex;gap:.6rem">${primary('لعبة جديدة 🔄', 'reset', 'sunny')}</div>
+        <div style="display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center">
+          ${primary('إعادة اللعب بنفس اللاعبين 🔁', 'replay', 'sunny')}
+          <a class="btn ghost" data-test="export" href="/api/admin/export?quiz=${encodeURIComponent(snap.quiz.id)}" download>تنزيل النتايج (Excel) ⬇️</a>
+          ${primary('لعبة جديدة 🔄', 'reset', 'ghost')}
+        </div>
       </div>`;
     renderBoard();
     if (fresh) confetti(70);
