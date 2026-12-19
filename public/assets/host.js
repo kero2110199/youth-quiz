@@ -60,7 +60,7 @@
     quiz = (d.quizzes || []).find((q) => q.id === quizId) || (d.quizzes || [])[0];
     if (!quiz) { location.href = '/admin'; return; }
     $('[data-test="quiz-name"]').textContent = quiz.name;
-    $('[data-test="quiz-code-pill"]').textContent = 'كود: ' + quiz.code;
+    $('[data-test="quiz-code-pill"]').textContent = '🎯 ' + (quiz.name || 'مسابقة');
     connect();
   }
 
@@ -133,7 +133,7 @@
           <div class="qr-box"><img data-test="qr" alt="QR" src="/api/qr.svg?t=${encodeURIComponent(urls[0])}" /></div>
           <div class="join-side">
             <div class="join-label">الكود</div>
-            <div class="join-code" data-test="join-code">${esc(snap.quiz.code)}</div>
+            <div class="join-hint">امسح الباركود من الكاميرا</div>
             <div class="join-label">أو اللينك</div>
             <div class="join-url" data-test="join-url">${esc(urls[0])}</div>
           </div>
@@ -235,7 +235,7 @@
       <h2 style="margin:.1rem 0;text-align:center;font-size:1.9rem">🏆 الترتيب</h2>
       <div class="host-board" data-test="host-board"></div>
       <div class="host-bar" style="justify-content:center">
-        ${primary(snap.qIndex + 1 < snap.total ? 'السؤال اللي بعده ➡️' : 'النتيجة النهائية 🎉', 'next')}
+        ${primary(snap.qIndex + 1 < snap.total ? 'السؤال اللي بعده ⏭️' : 'النتيجة النهائية 🎉', 'next')}
       </div>`;
     renderBoard();
   }

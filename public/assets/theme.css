@@ -951,3 +951,95 @@ body::after {
 .qimg-prev { width:64px; height:64px; object-fit:cover; border-radius:10px; border:1px solid rgba(255,255,255,.25); }
 .qexplain { width:100%; margin-top:.35rem; padding:.6rem .7rem; border-radius:12px; border:1px solid rgba(255,255,255,.18); background:rgba(0,0,0,.22); color:#fff; font-family:inherit; font-size:.9rem; resize:vertical; }
 @media (max-width: 900px) { .host-qimg { max-height:26vh; } }
+
+/* ================= الاتجاه ٤: كحلي غامق + ذهبي (ستايل youth-quiz-2) ================= */
+:root{
+  --gold:#ffc93c;
+  --gold-dark:#c99c00;
+  --pink:#ff5d7a;
+  --red:#ff5d7a;
+  --yellow:#ffc93c;
+  --card:rgba(255,255,255,.05);
+  --card-2:rgba(255,255,255,.08);
+  --stroke:rgba(255,255,255,.10);
+  --radius:22px;
+}
+body{
+  background:#151335 !important;
+  color:#f5f3ff;
+  font-weight:800;
+}
+body::before, body::after{ display:none !important; }
+
+/* كروت */
+.card,
+.host-card,
+.qr-card,
+.panel,
+.qrow,
+.opt,
+.host-answer,
+.host-row,
+.player-chip,
+.podium-card {
+  background:#201d45 !important;
+  border:1px solid rgba(255,255,255,.10) !important;
+  border-radius:22px !important;
+  box-shadow:0 8px 22px rgba(0,0,0,.28) !important;
+}
+.card-2, .stat, .chip, .pill { background:#262252 !important; }
+
+/* أزرار: الأساسي ذهبي */
+.btn,
+.btn.sunny{
+  background:var(--gold) !important;
+  color:#241d00 !important;
+  border-radius:16px !important;
+  font-weight:900 !important;
+  box-shadow:0 4px 0 var(--gold-dark), 0 10px 20px rgba(0,0,0,.28) !important;
+  border:0 !important;
+}
+.btn:active, .btn.sunny:active{ transform:translateY(3px) !important; box-shadow:0 1px 0 var(--gold-dark) !important; }
+.btn.pink{ background:var(--pink) !important; color:#fff !important; box-shadow:0 4px 0 #b8334d, 0 10px 20px rgba(0,0,0,.28) !important; }
+.btn.pink:active{ box-shadow:0 1px 0 #b8334d !important; }
+.btn.ghost{
+  background:transparent !important;
+  color:#e9e5ff !important;
+  border:1px solid rgba(255,255,255,.18) !important;
+  box-shadow:none !important;
+}
+.btn.ghost:active{ background:rgba(255,255,255,.06) !important; }
+
+/* الكود والأرقام الكبيرة بالذهبي */
+.code, .join-code, .host-code, [data-test="code"], .qr-code-text,
+.score-big, .points, .sc, .brow .sc, .host-row .sc, .timer, .host-timer {
+  color:var(--gold) !important;
+}
+.timer, .host-timer{ background:rgba(255,201,60,.14) !important; border:1px solid rgba(255,201,60,.45) !important; border-radius:14px !important; }
+
+/* عناوين وأيقونات */
+h1, h2, h3, .brand, .host-q{ color:#fff; font-weight:900 !important; }
+.pill{ border:1px solid rgba(255,255,255,.14) !important; color:#c9c3e6 !important; font-weight:800 !important; }
+.muted, .note, .board-note, .qrow-hint{ color:#a9a3c9 !important; }
+
+/* إجابات */
+.answer, .host-answer, .ans{
+  background:#262252 !important;
+  border:1px solid rgba(255,255,255,.10) !important;
+  border-radius:18px !important;
+  color:#f5f3ff !important;
+}
+.answer .shape, .host-answer .shape, .ans .sh{ background:rgba(255,255,255,.10) !important; border-radius:10px !important; }
+.host-answer.is-correct, .answer.is-correct{ border-color:rgba(255,201,60,.75) !important; box-shadow:0 0 0 2px rgba(255,201,60,.25) inset !important; }
+.host-answer.is-wrong{ opacity:.55; }
+
+/* زرار الحذف/الخروج أحمر */
+.btn.danger, .btn-danger, [data-delq], [data-test="logout"], .danger{
+  background:var(--pink) !important; color:#fff !important; border:0 !important;
+  box-shadow:0 3px 0 #b8334d !important;
+}
+
+/* التباين على البروجيكتور */
+.host-q{ font-size:clamp(1.6rem, 3.6vw, 3.2rem) !important; line-height:1.35 !important; }
+.host-answer .txt, .answer .txt{ font-weight:900 !important; }
+.join-hint{ font-size:.85rem; color:#a9a3c9; font-weight:800; text-align:center; margin-top:.25rem; }
