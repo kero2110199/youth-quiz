@@ -887,7 +887,7 @@ body::after {
 
 /* ---------- شاشة العرض على الموبايل: زرار أساسي ثابت تحت ---------- */
 @media (max-width: 900px) {
-  .app.host .host-main { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .app.host .host-main { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 96px; }
   .app.host .stage { padding-bottom: 92px; overflow: visible; min-height: 0; }
   .app.host .stage [data-test="primary"] {
     position: fixed;
