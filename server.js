@@ -204,14 +204,31 @@ const findQuiz = (id) => store.quizzes.find((q) => q.id === id);
 const findQuizByCode = (code) => store.quizzes.find((q) => q.code === String(code || '').toUpperCase());
 
 /* ---------- حساب الأدمن ---------- */
+const ENV_ADMIN_USER = String(process.env.ADMIN_USER || '').trim();
+const ENV_ADMIN_PASS = String(process.env.ADMIN_PASS || process.env.ADMIN_PASSWORD || '');
 let admin = readJSON(ADMIN_FILE, null);
 let usingDefaultPassword = false;
 if (!admin || !admin.user || !admin.hash) {
-  const user = process.env.ADMIN_USER || 'admin';
-  const pass = process.env.ADMIN_PASSWORD || 'admin1234';
-  usingDefaultPassword = !process.env.ADMIN_PASSWORD;
+  const user = ENV_ADMIN_USER || 'admin';
+  const pass = ENV_ADMIN_PASS || 'admin1234';
+  usingDefaultPassword = !ENV_ADMIN_PASS;
   admin = { user, ...hashPassword(pass), createdAt: Date.now() };
   writeJSON(ADMIN_FILE, admin);
+}
+if (ENV_ADMIN_PASS) usingDefaultPassword = false;
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+/* الباسورد ييجي من متغيرات البيئة (ADMIN_PASS/ADMIN_USER) وإلا الباسورد المخزّن */
+function checkAdminCredentials(user, pass) {
+  const allowedUser = ENV_ADMIN_USER || admin.user;
+  if (ENV_ADMIN_PASS && safeEqual(pass, ENV_ADMIN_PASS) && (safeEqual(user, allowedUser) || safeEqual(user, admin.user))) return true;
+  if (!safeEqual(user, admin.user)) return false;
+  return verifyPassword(pass, admin);
 }
 const sessions = new Map(); // token -> { user, expires }
 
@@ -500,6 +517,24 @@ const server = http.createServer(async (req, res) => {
   }
   const p = url.pathname;
 
+  /* ---------- هيدرز حماية على كل الردود ---------- */
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "media-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+
   try {
     /* ---------- صفحات ---------- */
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC, 'admin.html'));
@@ -530,7 +565,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const user = String(body.username || '').trim();
       const pass = String(body.password || '');
-      if (user !== admin.user || !verifyPassword(pass, admin)) {
+      if (!checkAdminCredentials(user, pass)) {
         return json(res, 401, { ok: false, error: 'اليوزر أو الباسورد غلط' });
       }
       const token = makeSession(admin.user);
@@ -552,7 +587,9 @@ const server = http.createServer(async (req, res) => {
       const s = sessionFromReq(req);
       if (!s) return json(res, 401, { ok: false });
       const body = await readBody(req);
-      if (!verifyPassword(String(body.current || ''), admin)) return json(res, 400, { ok: false, error: 'الباسورد الحالي غلط' });
+      const curPass = String(body.current || '');
+      const curOk = (ENV_ADMIN_PASS && safeEqual(curPass, ENV_ADMIN_PASS)) || verifyPassword(curPass, admin);
+      if (!curOk) return json(res, 400, { ok: false, error: 'الباسورد الحالي غلط' });
       const next = String(body.next || '');
       if (next.length < 6) return json(res, 400, { ok: false, error: 'الباسورد الجديد لازم 6 حروف على الأقل' });
       admin = { ...admin, ...hashPassword(next) };
