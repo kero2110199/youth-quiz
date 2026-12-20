@@ -81,7 +81,7 @@
     const key = snap.phase + ':' + snap.qIndex;
     const fresh = key !== renderedKey;
     $('[data-test="phase-pill"]').textContent = ({
-      lobby: 'اللوبي', question: 'سؤال شغال', reveal: 'الإجابة',
+      lobby: 'اللوبي', ready: 'استعدوا', question: 'سؤال شغال', reveal: 'الإجابة',
       scoreboard: 'الترتيب', final: 'خلصنا',
     })[snap.phase] || snap.phase;
     $('[data-test="players-count"]').textContent = 'اللاعبين: ' + (snap.playerCount || 0);
@@ -91,6 +91,7 @@
     if (fresh) { renderedKey = key; stopTick(); }
 
     if (snap.phase === 'lobby') { renderLobby(fresh); renderLobbyPlayers(); }
+    else if (snap.phase === 'ready') renderReady(fresh);
     else if (snap.phase === 'question') renderQuestion(fresh);
     else if (snap.phase === 'reveal') renderReveal(fresh);
     else if (snap.phase === 'scoreboard') renderScoreboard();
@@ -152,8 +153,27 @@
     const cnt = $('[data-test="lobby-count"]');
     if (cnt) cnt.textContent = 'دخلوا: ' + players.length;
     box.innerHTML = players.length
-      ? players.map((p) => `<span class="lobby-player${p.answered ? ' ok' : ''}">${esc(p.name)}${p.answered ? ' ✓' : ''}</span>`).join('')
+      ? players.map((p) => `<span class="lobby-player${p.answered ? ' ok' : ''}"${p.connected === false ? ' style="opacity:.5" title="غير متصل دلوقتي"' : ''}>${esc(p.name)}${p.answered ? ' ✓' : ''}</span>`).join('')
       : '<span class="lobby-players-empty">لسه محدش دخل — ابعت اللينك أو الـ QR</span>';
+  }
+
+  function renderReady(fresh) {
+    const s = stage();
+    if (!fresh && s.dataset.stage === 'ready') return;
+    s.dataset.stage = 'ready';
+    s.innerHTML = `
+      <div class="stage-center">
+        <span class="pill">سؤال ${snap.qIndex + 1} من ${snap.total}</span>
+        <h2 style="margin:0;font-size:2.4rem">استعدوا! 🎯</h2>
+        <div data-test="ready-num" style="font-size:10rem;font-weight:900;line-height:1;color:#ffd166">3</div>
+      </div>`;
+    let last = -1;
+    tick = setInterval(() => {
+      const e = $('[data-test="ready-num"]');
+      if (!e || !snap || snap.phase !== 'ready') { stopTick(); return; }
+      const n = Math.max(1, Math.ceil((snap.readyUntil - (Date.now() + offset)) / 1000));
+      if (n !== last) { last = n; e.textContent = String(n); }
+    }, 100);
   }
 
   function renderQuestion(fresh) {
@@ -304,6 +324,7 @@
       const el = document.createElement('div');
       el.className = 'pchip' + (p.answered ? ' ok' : '');
       el.dataset.player = p.id;
+      if (p.connected === false) { el.style.opacity = '.5'; el.title = 'غير متصل دلوقتي'; }
       el.innerHTML = `<span class="nm">${p.answered ? '✓ ' : ''}${esc(p.name)}</span><span class="sc">${p.score}</span>
         <button class="mini" data-block="${p.id}" data-test="block-${p.id}">وقف</button>`;
       el.querySelector('[data-block]').addEventListener('click', () => host('block', { playerId: p.id, blocked: true }));

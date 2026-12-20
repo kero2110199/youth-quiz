@@ -114,7 +114,7 @@
     el.className = 'qcard card rise';
     el.dataset.quizId = q.id;
     const joinUrl = (q.joinUrls && q.joinUrls[0]) || (location.origin + '/j/' + q.code);
-    const phaseLabel = { lobby: 'في اللوبي', question: 'شغالة دلوقتي', reveal: 'شغالة دلوقتي', scoreboard: 'شغالة دلوقتي', final: 'خلصت' }[q.phase] || '';
+    const phaseLabel = { lobby: 'في اللوبي', ready: 'شغالة دلوقتي', question: 'شغالة دلوقتي', reveal: 'شغالة دلوقتي', scoreboard: 'شغالة دلوقتي', final: 'خلصت' }[q.phase] || '';
     el.innerHTML = `
       <div class="qcard-top">
         <h3>${esc(q.name)}</h3>

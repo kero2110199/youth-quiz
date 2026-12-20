@@ -10,9 +10,28 @@
   let code = (pathCode || new URLSearchParams(location.search).get('code') || '').toUpperCase();
   let quizName = '';
 
-  let me = null;
-  try { me = JSON.parse(sessionStorage.getItem('quiz-me') || 'null'); } catch (_) { me = null; }
+  /* معرّف الجهاز: ثابت في المتصفح، عشان لو اللاعب قفل التاب أو عمل ريفرش يرجع لنفس نقاطه */
+  let cid = '';
+  try { cid = localStorage.getItem('quiz-cid') || ''; } catch (_) {}
+  if (!cid) {
+    cid = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^\w-]/g, '');
+    try { localStorage.setItem('quiz-cid', cid); } catch (_) {}
+  }
+  const loadMe = () => {
+    try { return JSON.parse(localStorage.getItem('quiz-me') || sessionStorage.getItem('quiz-me') || 'null'); } catch (_) { return null; }
+  };
+  const saveMe = () => {
+    const raw = JSON.stringify(me);
+    try { localStorage.setItem('quiz-me', raw); } catch (_) {}
+    try { sessionStorage.setItem('quiz-me', raw); } catch (_) {}
+  };
+  const clearMe = () => {
+    try { localStorage.removeItem('quiz-me'); } catch (_) {}
+    try { sessionStorage.removeItem('quiz-me'); } catch (_) {}
+  };
+  let me = loadMe();
   if (me && me.code !== code) me = null;
+  let rejoinTried = false;
 
   let snap = null;
   let offset = 0;
@@ -102,7 +121,7 @@
     } catch (_) {}
   }
 
-  /* شاشة الكود اتشالت من مسار اللاعب — الفورم مش موجود، فبنتأكد قبل الربط */
+  /* خانة الكود اتشالت من الصفحة (commit الاتجاه الرابع) — الكود القديم كان بيقع هنا ويوقف الصفحة كلها. دلوقتي بيتجاهلها لو مش موجودة */
   if ($('#codeBtn') && $('#codeInput')) {
     $('#codeBtn').addEventListener('click', async () => {
       const v = ($('#codeInput').value || '').trim().toUpperCase();
@@ -117,6 +136,7 @@
       show('join');
     });
     $('#codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#codeBtn').click(); });
+
   }
 
   async function join() {
@@ -131,12 +151,12 @@
       const r = await fetch('/api/join', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, name }),
+        body: JSON.stringify({ code, name, cid }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'مش عارفين ندخلك');
       me = { playerId: d.playerId, token: d.token, name: d.name, code };
-      sessionStorage.setItem('quiz-me', JSON.stringify(me));
+      saveMe();
       quizName = d.quizName || quizName;
       tone(520, 0.09, 'sine', 0.12);
       btn.disabled = false;
@@ -167,6 +187,33 @@
   });
   $('#nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 
+
+  /* الجلسة ضاعت (السيرفر اتعمله ريستارت مثلاً): نحاول ندخّل اللاعب تلقائياً بنفس الاسم والجهاز مرة واحدة */
+  async function lostSession() {
+    const name = me && me.name;
+    clearMe();
+    me = null;
+    es && es.close();
+    hideConn();
+    if (name && !rejoinTried) {
+      rejoinTried = true;
+      try {
+        const r = await fetch('/api/join', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code, name, cid }),
+        });
+        const d = await r.json();
+        if (r.ok) {
+          me = { playerId: d.playerId, token: d.token, name: d.name, code };
+          saveMe();
+          connect();
+          return;
+        }
+      } catch (_) {}
+    }
+    show('join');
+  }
+
   /* ---------- شريط الاتصال + بديل لو الـSSE اتأخر ---------- */
   function showConn(msg) {
     const bar = $('#connBar');
@@ -185,14 +232,7 @@
       const r = await fetch(`/api/state?role=player&code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(me.playerId)}`, { cache: 'no-store' });
       const d = await r.json().catch(() => null);
       if (d && d.blocked) { $('#blockedOverlay').classList.add('active'); hideConn(); return; }
-      if (!r.ok || !d || d.gone) {
-        sessionStorage.removeItem('quiz-me');
-        me = null;
-        es && es.close();
-        hideConn();
-        show('join');
-        return;
-      }
+      if (!r.ok || !d || d.gone) { lostSession(); return; }
       gotState = true;
       joinedOnce = true;
       snap = d;
@@ -225,7 +265,7 @@
       render();
     });
     es.addEventListener('gone', () => {
-      sessionStorage.removeItem('quiz-me');
+      clearMe();
       me = null;
       es && es.close();
       hideConn();
@@ -241,12 +281,7 @@
         const r = await fetch(`/api/state?role=player&code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(me.playerId)}`);
         const d = await r.json();
         if (d && d.blocked) { $('#blockedOverlay').classList.add('active'); return; }
-        if (!r.ok || d.gone) {
-          sessionStorage.removeItem('quiz-me');
-          me = null;
-          es && es.close();
-          show('join');
-        }
+        if (!r.ok || d.gone) lostSession();
       } catch (_) {}
     };
   }
@@ -257,7 +292,7 @@
     bootDone();
     if (snap.blocked) { $('#blockedOverlay').classList.add('active'); return; }
     $('#blockedOverlay').classList.remove('active');
-    if (snap.gone) { sessionStorage.removeItem('quiz-me'); me = null; es && es.close(); show('join'); return; }
+    if (snap.gone) { lostSession(); return; }
 
     const key = snap.phase + ':' + snap.qIndex;
     const fresh = key !== renderedKey;
@@ -269,10 +304,27 @@
       $('[data-test="lobby-count"]').textContent = 'معاك في اللعبة: ' + (snap.playerCount || 1);
       return;
     }
+    if (snap.phase === 'ready') { show('ready'); renderReady(); return; }
     if (snap.phase === 'question') { show('question'); if (fresh) buildQuestion(); syncQuestion(); startTimer(); return; }
     if (snap.phase === 'reveal') { cancelAnimationFrame(raf); show('reveal'); renderReveal(fresh); return; }
     if (snap.phase === 'scoreboard') { cancelAnimationFrame(raf); show('scoreboard'); renderBoard(); return; }
     if (snap.phase === 'final') { cancelAnimationFrame(raf); show('final'); renderFinal(fresh); }
+  }
+
+
+  function renderReady() {
+    $('[data-test="ready-q"]').textContent = `سؤال ${snap.qIndex + 1} من ${snap.total}`;
+    const num = $('[data-test="ready-num"]');
+    let last = -1;
+    cancelAnimationFrame(raf);
+    const step = () => {
+      if (!snap || snap.phase !== 'ready') return;
+      const left = snap.readyUntil - (Date.now() + offset);
+      const n = Math.max(1, Math.ceil(left / 1000));
+      if (n !== last) { last = n; num.textContent = String(n); sndTick(); }
+      if (left > 0) raf = requestAnimationFrame(step);
+    };
+    step();
   }
 
   function buildQuestion() {
@@ -363,6 +415,11 @@
     const ex = $('[data-test="explain"]');
     if (ex) { if (snap.explain) { ex.textContent = snap.explain; ex.style.display = 'block'; } else { ex.style.display = 'none'; } }
     $('[data-test="points"]').textContent = (info.lastPoints > 0 ? '+' : '') + (info.lastPoints || 0) + ' نقطة';
+    const st = $('[data-test="streak"]');
+    if (st) {
+      if (ok && info.streak >= 2) { st.textContent = `🔥 ${info.streak} إجابات صح ورا بعض` + (info.lastBonus ? ` (+${info.lastBonus} مكافأة)` : ''); st.style.display = 'block'; }
+      else st.style.display = 'none';
+    }
     $('[data-test="score"]').textContent = info.score || 0;
     $('[data-test="rank"]').textContent = info.rank ? info.rank + ' من ' + (info.playerCount || '?') : '-';
     if (fresh) { if (ok) { confetti(45); sndOk(); } else sndNo(); }

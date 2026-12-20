@@ -20,9 +20,31 @@ const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_HOURS = 12;
 
+const READY_MS = 3000;          // عدّاد "استعدوا" قبل كل سؤال
+const MAX_PLAYERS = Number(process.env.MAX_PLAYERS || 300);
+const OFFLINE_GRACE_MS = 20000; // اللاعب اللي فصل بنستناه المدة دي قبل ما نتجاهله في إنهاء السؤال بدري
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 /* ============================ أدوات ============================ */
+
+/* حد بسيط لعدد الطلبات (حماية من تخمين الباسورد والكود وإغراق الدخول) */
+const rateBuckets = new Map();
+function rateOK(key, max, windowMs) {
+  const t = Date.now();
+  let b = rateBuckets.get(key);
+  if (!b || t > b.reset) { b = { n: 0, reset: t + windowMs }; rateBuckets.set(key, b); }
+  b.n += 1;
+  return b.n <= max;
+}
+setInterval(() => { const t = Date.now(); for (const [k, b] of rateBuckets) if (t > b.reset) rateBuckets.delete(k); }, 60000).unref();
+function clientIP(req) {
+  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xf || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+const isHttps = (req) => String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+const sessionCookie = (req, token, maxAge) =>
+  `quiz_admin=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps(req) ? '; Secure' : ''}`;
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode() {
@@ -204,16 +226,22 @@ const findQuiz = (id) => store.quizzes.find((q) => q.id === id);
 const findQuizByCode = (code) => store.quizzes.find((q) => q.code === String(code || '').toUpperCase());
 
 /* ---------- حساب الأدمن ---------- */
-const ENV_ADMIN_USER = String(process.env.ADMIN_USER || '').trim();
-const ENV_ADMIN_PASS = String(process.env.ADMIN_PASS || process.env.ADMIN_PASSWORD || '');
+/* لو ADMIN_PASSWORD متظبط في متغيرات البيئة فهو دايماً الأقوى (حتى بعد الريستارت).
+   لو مش متظبط بنستخدم الملف المحفوظ، وإلا الباسورد الافتراضي (وبنحذّر منه). */
 let admin = readJSON(ADMIN_FILE, null);
 let usingDefaultPassword = false;
-if (!admin || !admin.user || !admin.hash) {
+const ENV_ADMIN_USER = String(process.env.ADMIN_USER || '').trim();
+const ENV_ADMIN_PASS = String(process.env.ADMIN_PASS || process.env.ADMIN_PASSWORD || '');
+if (ENV_ADMIN_PASS) {
+  /* الباسورد من متغيرات البيئة هو الأقوى دايماً (حتى بعد الريستارت) */
+  const user = ENV_ADMIN_USER || (admin && admin.user) || 'admin';
+  admin = { user, ...hashPassword(ENV_ADMIN_PASS), createdAt: Date.now() };
+  try { writeJSON(ADMIN_FILE, admin); } catch (_) {}
+} else if (!admin || !admin.user || !admin.hash) {
   const user = ENV_ADMIN_USER || 'admin';
-  const pass = ENV_ADMIN_PASS || 'admin1234';
-  usingDefaultPassword = !ENV_ADMIN_PASS;
-  admin = { user, ...hashPassword(pass), createdAt: Date.now() };
-  writeJSON(ADMIN_FILE, admin);
+  usingDefaultPassword = true;
+  admin = { user, ...hashPassword('admin1234'), createdAt: Date.now() };
+  try { writeJSON(ADMIN_FILE, admin); } catch (_) {}
 }
 if (ENV_ADMIN_PASS) usingDefaultPassword = false;
 
@@ -223,7 +251,7 @@ function safeEqual(a, b) {
   if (ab.length !== bb.length) return false;
   return crypto.timingSafeEqual(ab, bb);
 }
-/* الباسورد ييجي من متغيرات البيئة (ADMIN_PASS/ADMIN_USER) وإلا الباسورد المخزّن */
+/* الدخول بيقبل باسورد البيئة (ADMIN_PASS/ADMIN_PASSWORD) أو الباسورد المخزّن */
 function checkAdminCredentials(user, pass) {
   const allowedUser = ENV_ADMIN_USER || admin.user;
   if (ENV_ADMIN_PASS && safeEqual(pass, ENV_ADMIN_PASS) && (safeEqual(user, allowedUser) || safeEqual(user, admin.user))) return true;
@@ -256,26 +284,45 @@ function rt(quizId) {
     const qz = findQuiz(quizId);
     const dv = qz && Number.isFinite(qz.duration) ? qz.duration : 15;
     r = {
-      phase: 'lobby', qIndex: -1, duration: dv, qStart: 0, qEnd: 0,
+      phase: 'lobby', qIndex: -1, duration: dv, qStart: 0, qEnd: 0, readyUntil: 0,
       players: new Map(), blocked: new Map(), answers: new Map(),
-      clients: new Set(), timer: null,
+      banned: { cids: new Set(), names: new Set() },
+      clients: new Set(), timer: null, bcTimer: null,
     };
     RUN.set(quizId, r);
   }
   return r;
 }
 
+/* اللاعب "متصل" لو عنده اتصال SSE مفتوح */
+function isOnline(r, id) {
+  for (const c of r.clients) if (c.role === 'player' && c.playerId === id) return true;
+  return false;
+}
 function ranked(r) {
   return [...r.players.values()]
-    .map((p) => ({ id: p.id, name: p.name, score: p.score, connected: p.connected }))
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'ar'));
+    .map((p) => ({ id: p.id, name: p.name, score: p.score, connected: isOnline(r, p.id), totalMs: p.totalMs || 0 }))
+    .sort((a, b) => b.score - a.score || a.totalMs - b.totalMs || a.name.localeCompare(b.name, 'ar'));
 }
 function rankOf(r, id) {
   const i = ranked(r).findIndex((p) => p.id === id);
   return i < 0 ? null : i + 1;
 }
+/* اللاعبين اللي بنستناهم قبل ما نقفل السؤال بدري: المتصلين + اللي فصلوا من أقل من 20 ثانية */
+function activePlayerIds(r) {
+  const now = Date.now();
+  const out = [];
+  for (const p of r.players.values()) {
+    if (isOnline(r, p.id)) { p.offlineSince = 0; out.push(p.id); continue; }
+    if (!p.offlineSince) p.offlineSince = now;
+    if (now - p.offlineSince < OFFLINE_GRACE_MS) out.push(p.id);
+  }
+  return out;
+}
 
-function snapshot(quiz, r, client) {
+function snapshot(quiz, r, client, ctx) {
+  const rk = (ctx && ctx.ranked) || ranked(r);
+  const rkMap = (ctx && ctx.rankMap) || new Map(rk.map((p, i) => [p.id, i + 1]));
   const base = {
     quiz: { id: quiz.id, name: quiz.name, code: quiz.code },
     phase: r.phase,
@@ -286,6 +333,7 @@ function snapshot(quiz, r, client) {
     answersCount: r.answers.size,
     playerCount: r.players.size,
   };
+  if (r.phase === 'ready') base.readyUntil = r.readyUntil;
   if (r.phase === 'question' || r.phase === 'reveal') {
     const q = quiz.questions[r.qIndex];
     if (q) base.question = { text: q.text, options: q.options, index: r.qIndex, image: q.image || '' };
@@ -301,12 +349,12 @@ function snapshot(quiz, r, client) {
       base.counts = counts;
     }
   }
-  base.leaderboard = ranked(r).slice(0, 12);
+  base.leaderboard = rk.slice(0, 12).map(({ id, name, score, connected }) => ({ id, name, score, connected }));
 
   if (client.role === 'host') {
     base.isHost = true;
     base.user = client.user;
-    base.players = ranked(r).map((p) => ({ ...p, answered: r.answers.has(p.id) }));
+    base.players = rk.map(({ id, name, score, connected }) => ({ id, name, score, connected, answered: r.answers.has(id) }));
     base.blockedNames = [...r.blocked.values()].map((b) => ({ id: b.id, name: b.name }));
     base.joinUrls = joinUrls(quiz.code);
     return base;
@@ -318,9 +366,10 @@ function snapshot(quiz, r, client) {
     if (!p) { base.gone = true; return base; }
     const a = r.answers.get(p.id);
     base.me = {
-      id: p.id, name: p.name, score: p.score, rank: rankOf(r, p.id),
+      id: p.id, name: p.name, score: p.score, rank: rkMap.get(p.id) || null,
       playerCount: r.players.size, answered: !!a, myChoice: a ? a.choice : null,
       lastPoints: p.lastPoints, lastCorrect: p.lastCorrect, correctCount: p.correctCount,
+      streak: p.streak || 0, lastBonus: p.lastBonus || 0,
     };
     return base;
   }
@@ -332,19 +381,44 @@ function send(client, event, data) {
 }
 function broadcast(quiz) {
   const r = rt(quiz.id);
-  for (const c of r.clients) send(c, 'state', snapshot(quiz, r, c));
+  if (r.bcTimer) { clearTimeout(r.bcTimer); r.bcTimer = null; }
+  const rk = ranked(r);                       // بنحسب الترتيب مرة واحدة لكل البث (مش لكل لاعب)
+  const ctx = { ranked: rk, rankMap: new Map(rk.map((p, i) => [p.id, i + 1])) };
+  for (const c of r.clients) send(c, 'state', snapshot(quiz, r, c, ctx));
+}
+/* بث مؤجّل قليلاً للأحداث الكتير (إجابات، اتصال/انقطاع) عشان السيرفر ما يتخنقش */
+function scheduleBroadcast(quiz) {
+  const r = rt(quiz.id);
+  if (r.bcTimer) return;
+  r.bcTimer = setTimeout(() => { r.bcTimer = null; broadcast(quiz); }, 250);
 }
 
 /* ============================ التحكم ============================ */
 
 function clearTimer(r) { if (r.timer) { clearTimeout(r.timer); r.timer = null; } }
 
+function resetPlayerStats(p) {
+  p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null;
+  p.streak = 0; p.lastBonus = 0; p.totalMs = 0;
+}
+
+/* مرحلة "استعدوا" (٣ ثواني) ثم السؤال يفتح */
 function startQuestion(quiz, r) {
   clearTimer(r);
   if (r.qIndex < 0 || r.qIndex >= quiz.questions.length) { r.phase = 'final'; broadcast(quiz); return; }
   r.answers.clear();
-  for (const p of r.players.values()) { p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null; }
+  for (const p of r.players.values()) { p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null; p.lastBonus = 0; }
+  r.phase = 'ready';
+  r.readyUntil = Date.now() + READY_MS;
+  r.timer = setTimeout(() => openQuestion(quiz, r), READY_MS);
+  broadcast(quiz);
+}
+
+function openQuestion(quiz, r) {
+  if (r.phase !== 'ready') return;
+  clearTimer(r);
   const q = quiz.questions[r.qIndex];
+  if (!q) { r.phase = 'final'; broadcast(quiz); return; }
   const ms = (q.duration || r.duration) * 1000;
   r.phase = 'question';
   r.qStart = Date.now();
@@ -358,11 +432,21 @@ function reveal(quiz, r) {
   clearTimer(r);
   for (const p of r.players.values()) {
     const a = r.answers.get(p.id);
-    if (!a) { p.lastPoints = 0; p.lastCorrect = false; p.lastChoice = null; continue; }
-    p.lastPoints = a.points;
+    p.lastBonus = 0;
+    if (!a) { p.lastPoints = 0; p.lastCorrect = false; p.lastChoice = null; p.streak = 0; continue; }
     p.lastCorrect = a.correct;
     p.lastChoice = a.choice;
-    if (a.correct) { p.score += a.points; p.correctCount += 1; }
+    if (a.correct) {
+      p.streak = (p.streak || 0) + 1;
+      p.lastBonus = Math.min(p.streak - 1, 5) * 50;      // مكافأة التتابع: +50 لكل إجابة صح ورا بعض (لحد +250)
+      p.lastPoints = a.points + p.lastBonus;
+      p.score += p.lastPoints;
+      p.correctCount += 1;
+      p.totalMs = (p.totalMs || 0) + Math.max(0, a.at - r.qStart); // للتعادل: الأسرع يكسب
+    } else {
+      p.streak = 0;
+      p.lastPoints = 0;
+    }
   }
   r.phase = 'reveal';
   broadcast(quiz);
@@ -370,7 +454,7 @@ function reveal(quiz, r) {
 
 function startGame(quiz, r) {
   clearTimer(r);
-  for (const p of r.players.values()) { p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null; }
+  for (const p of r.players.values()) resetPlayerStats(p);
   r.answers.clear();
   r.qIndex = -1;
   nextQuestion(quiz, r);
@@ -388,20 +472,14 @@ function resetGame(quiz, r) {
   r.phase = 'lobby';
   r.qIndex = -1;
   r.answers.clear();
-  for (const p of r.players.values()) { p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null; }
+  for (const p of r.players.values()) resetPlayerStats(p);
   broadcast(quiz);
 }
 
-function replayGame(quiz, r) {
-  clearTimer(r);
-  r.phase = 'lobby';
-  r.qIndex = -1;
-  r.answers.clear();
-  for (const p of r.players.values()) {
-    p.score = 0; p.correctCount = 0; p.lastPoints = 0; p.lastCorrect = null; p.lastChoice = null;
-  }
-  broadcast(quiz);
-}
+function replayGame(quiz, r) { resetGame(quiz, r); }
+
+/* بنطبّع الاسم عشان "أحمد" و"احمد" و"Ahmed " يتعاملوا كاسم واحد */
+const nameKey = (s) => normalizeArabic(s).replace(/ /g, '');
 
 function blockPlayer(quiz, r, id, on) {
   if (on) {
@@ -409,14 +487,17 @@ function blockPlayer(quiz, r, id, on) {
     if (!p) return false;
     r.players.delete(id);
     r.answers.delete(id);
-    r.blocked.set(id, { id, name: p.name, at: Date.now() });
+    /* بنحتفظ بالـ player نفسه (بنفس الـ token والنقاط) عشان لو اتعمل "رجّعه" يكمل عادي */
+    r.blocked.set(id, { id, name: p.name, cid: p.cid || '', at: Date.now(), player: p });
     for (const c of r.clients) if (c.role === 'player' && c.playerId === id) send(c, 'blocked', { name: p.name });
   } else {
     const b = r.blocked.get(id);
     if (!b) return false;
     r.blocked.delete(id);
-    const p = newPlayer(b.name);
-    p.id = b.id;
+    /* الرجوع بيلغي المنع اللي اتسبب من الطرد */
+    if (b.cid) r.banned.cids.delete(b.cid);
+    r.banned.names.delete(nameKey(b.name));
+    const p = b.player || Object.assign(newPlayer(b.name, b.cid), { id: b.id });
     r.players.set(p.id, p);
     for (const c of r.clients) if (c.role === 'player' && c.playerId === b.id) send(c, 'unblocked', { name: p.name });
   }
@@ -424,13 +505,15 @@ function blockPlayer(quiz, r, id, on) {
   return true;
 }
 
-function newPlayer(name) {
+function newPlayer(name, cid) {
   return {
     id: 'p' + crypto.randomBytes(5).toString('hex'),
     token: crypto.randomBytes(10).toString('hex'),
     name: String(name).slice(0, 24),
-    score: 0, correctCount: 0, joinedAt: Date.now(), connected: true,
+    cid: String(cid || '').slice(0, 64),
+    score: 0, correctCount: 0, joinedAt: Date.now(), offlineSince: Date.now(),
     lastPoints: 0, lastCorrect: null, lastChoice: null,
+    streak: 0, lastBonus: 0, totalMs: 0,
   };
 }
 
@@ -449,11 +532,13 @@ function submitAnswer(quiz, r, playerId, choice) {
   const correct = choice === q.correct;
   const points = correct ? Math.round(100 + 900 * ratio) : 0;
   r.answers.set(playerId, { choice, at: now, points, correct });
-  if (r.answers.size >= r.players.size) {
-    setTimeout(() => { if (r.phase === 'question' && r.answers.size >= r.players.size) reveal(quiz, r); }, 400);
+  /* لو كل اللاعبين النشطين (المتصلين) جاوبوا، نقفل السؤال بدري — اللاعب اللي فصل بنستناه 20 ثانية بس */
+  const allAnswered = () => activePlayerIds(r).every((id) => r.answers.has(id));
+  if (allAnswered()) {
+    setTimeout(() => { if (r.phase === 'question' && allAnswered()) reveal(quiz, r); }, 400);
   }
-  broadcast(quiz);
-  return { ok: true, correct, points };
+  scheduleBroadcast(quiz);
+  return { ok: true };
 }
 
 /* ============================ الشبكة ============================ */
@@ -545,7 +630,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && (p.startsWith('/assets/') || p.startsWith('/fonts/'))) {
       const full = path.join(PUBLIC, p.replace(/^\/+/, ''));
-      if (!full.startsWith(PUBLIC)) return json(res, 400, { error: 'bad path' });
+      if (!full.startsWith(PUBLIC + path.sep)) return json(res, 400, { error: 'bad path' });
       return serveFile(res, full);
     }
 
@@ -562,6 +647,9 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- الأدمن: الدخول ---------- */
     if (req.method === 'POST' && p === '/api/admin/login') {
+      if (!rateOK('login:' + clientIP(req), 8, 5 * 60 * 1000)) {
+        return json(res, 429, { ok: false, error: 'محاولات كتير غلط — جرّب بعد ٥ دقايق' });
+      }
       const body = await readBody(req);
       const user = String(body.username || '').trim();
       const pass = String(body.password || '');
@@ -570,13 +658,13 @@ const server = http.createServer(async (req, res) => {
       }
       const token = makeSession(admin.user);
       return json(res, 200, { ok: true, user: admin.user }, {
-        'set-cookie': `quiz_admin=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`,
+        'set-cookie': sessionCookie(req, token, SESSION_HOURS * 3600),
       });
     }
     if (req.method === 'POST' && p === '/api/admin/logout') {
       const s = sessionFromReq(req);
       if (s) sessions.delete(s.token);
-      return json(res, 200, { ok: true }, { 'set-cookie': 'quiz_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
+      return json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
     if (req.method === 'GET' && p === '/api/admin/session') {
       const s = sessionFromReq(req);
@@ -597,8 +685,8 @@ const server = http.createServer(async (req, res) => {
       usingDefaultPassword = false;
       sessions.clear();
       const token = makeSession(admin.user);
-      return json(res, 200, { ok: true }, {
-        'set-cookie': `quiz_admin=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`,
+      return json(res, 200, { ok: true, envOverride: !!ENV_ADMIN_PASS }, {
+        'set-cookie': sessionCookie(req, token, SESSION_HOURS * 3600),
       });
     }
 
@@ -705,6 +793,11 @@ const server = http.createServer(async (req, res) => {
         }
         r.players.delete(pid);
         r.answers.delete(pid);
+        /* الطرد حقيقي: الجهاز والاسم مش بيقدروا يدخلوا الغرفة دي تاني */
+        if (player.cid) r.banned.cids.add(player.cid);
+        r.banned.names.add(nameKey(player.name));
+        /* بنحتفظ بيه عشان "رجّعه" يقدر يلغي المنع ويرجّعه بنفس النقاط */
+        r.blocked.set(pid, { id: pid, name: player.name, cid: player.cid || '', at: Date.now(), player });
         broadcast(quiz);
         return json(res, 200, { ok: true, removed: player.name });
       }
@@ -736,22 +829,41 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- اللاعب: انضمام ---------- */
     if (req.method === 'POST' && p === '/api/join') {
+      if (!rateOK('join:' + clientIP(req), 40, 60 * 1000)) {
+        return json(res, 429, { ok: false, error: 'محاولات كتير — استنى شوية وجرّب تاني' });
+      }
       const body = await readBody(req);
       const quiz = findQuizByCode(body.code);
       if (!quiz) return json(res, 404, { ok: false, error: 'الكود غلط — اتأكد من الكود اللي على الشاشة' });
+      const r = rt(quiz.id);
+      const cid = String(body.cid || '').replace(/[^\w-]/g, '').slice(0, 64);
+      const reply = (pl) => json(res, 200, { ok: true, playerId: pl.id, token: pl.token, name: pl.name, quizName: quiz.name, code: quiz.code });
+
+      /* نفس الجهاز راجع (ريفرش / قفل التاب / النت قطع) → نرجّعه لنفس اللاعب بنفس النقاط */
+      if (cid) {
+        for (const pl of r.players.values()) if (pl.cid === cid) return reply(pl);
+        for (const b of r.blocked.values()) if (b.cid === cid) return json(res, 403, { ok: false, error: 'الهوست وقّفك عن اللعبة دي' });
+        if (r.banned.cids.has(cid)) return json(res, 403, { ok: false, error: 'تم منعك من دخول المسابقة دي' });
+      }
+
       const name = String(body.name || '').trim();
       if (!name) return json(res, 400, { ok: false, error: 'اكتب اسمك الأول' });
       if (name.length > 20) return json(res, 400, { ok: false, error: 'الاسم طويل أوي — ٢٠ حرف كفاية' });
       if (nameIsBanned(name)) return json(res, 400, { ok: false, error: 'الاسم ده مش مناسب — اختار اسم تاني' });
-      const r = rt(quiz.id);
-      const wanted = name.toLowerCase();
-      const dup = [...r.players.values()].some((p) => String(p.name || '').trim().toLowerCase() === wanted);
-      if (dup) return json(res, 409, { ok: false, error: 'الاسم ده موجود، اختار اسم تاني' });
-      if (r.phase === 'final') resetGame(quiz, r);
-      const player = newPlayer(name);
+      const key = nameKey(name);
+      if (r.banned.names.has(key) || [...r.blocked.values()].some((b) => nameKey(b.name) === key)) {
+        return json(res, 403, { ok: false, error: 'الاسم ده متمنع من المسابقة دي — اختار اسم تاني' });
+      }
+      if ([...r.players.values()].some((pl) => nameKey(pl.name) === key)) {
+        return json(res, 409, { ok: false, error: 'الاسم ده موجود، اختار اسم تاني' });
+      }
+      /* بعد ما المسابقة تخلص مبنصفّرش النتايج لو حد جديد دخل (كان بيمسح الترتيب النهائي) */
+      if (r.phase === 'final') return json(res, 400, { ok: false, error: 'المسابقة خلصت — استنى الهوست يبدأ جولة جديدة' });
+      if (r.players.size >= MAX_PLAYERS) return json(res, 400, { ok: false, error: 'الغرفة اتملت' });
+      const player = newPlayer(name, cid);
       r.players.set(player.id, player);
       broadcast(quiz);
-      return json(res, 200, { ok: true, playerId: player.id, token: player.token, name: player.name, quizName: quiz.name, code: quiz.code });
+      return reply(player);
     }
 
     /* ---------- اللاعب: إجابة ---------- */
@@ -795,8 +907,17 @@ const server = http.createServer(async (req, res) => {
       client.res = res;
       r.clients.add(client);
       send(client, 'state', snapshot(quiz, r, client));
+      if (role === 'player') scheduleBroadcast(quiz);           // المضيف يشوف إن اللاعب اتصل
       const ping = setInterval(() => { try { res.write(':ping\n\n'); } catch (_) {} }, 20000);
-      req.on('close', () => { clearInterval(ping); r.clients.delete(client); });
+      req.on('close', () => {
+        clearInterval(ping);
+        r.clients.delete(client);
+        if (role === 'player') {
+          const pl = r.players.get(client.playerId);
+          if (pl && !isOnline(r, pl.id)) pl.offlineSince = Date.now();
+          scheduleBroadcast(quiz);                              // المضيف يشوف إنه فصل
+        }
+      });
       return;
     }
 
@@ -809,9 +930,9 @@ const server = http.createServer(async (req, res) => {
       if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
       const r = rt(quiz.id);
       switch (String(body.type || '')) {
-        case 'start': startGame(quiz, r); break;
+        case 'start': if (r.phase === 'lobby') startGame(quiz, r); break;
         case 'reveal': reveal(quiz, r); break;
-        case 'next': nextQuestion(quiz, r); break;
+        case 'next': if (r.phase === 'scoreboard' || r.phase === 'reveal') nextQuestion(quiz, r); break;
         case 'scoreboard': if (r.phase === 'reveal') { r.phase = 'scoreboard'; broadcast(quiz); } break;
         case 'reset': resetGame(quiz, r); break;
         case 'replay': replayGame(quiz, r); break;
