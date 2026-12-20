@@ -102,19 +102,22 @@
     } catch (_) {}
   }
 
-  $('#codeBtn').addEventListener('click', async () => {
-    const v = ($('#codeInput').value || '').trim().toUpperCase();
-    if (!v) { $('#codeError').textContent = 'اكتب الكود الأول'; return; }
-    const r = await fetch('/api/state?role=player&code=' + encodeURIComponent(v) + '&playerId=');
-    if (!r.ok) { $('#codeError').textContent = 'الكود غلط — شوفه على الشاشة تاني'; return; }
-    const d = await r.json();
-    code = d.quiz.code;
-    quizName = d.quiz.name;
-    history.replaceState(null, '', '/j/' + code);
-    $('[data-test="quiz-tag"]').textContent = quizName;
-    show('join');
-  });
-  $('#codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#codeBtn').click(); });
+  /* شاشة الكود اتشالت من مسار اللاعب — الفورم مش موجود، فبنتأكد قبل الربط */
+  if ($('#codeBtn') && $('#codeInput')) {
+    $('#codeBtn').addEventListener('click', async () => {
+      const v = ($('#codeInput').value || '').trim().toUpperCase();
+      if (!v) { $('#codeError').textContent = 'اكتب الكود الأول'; return; }
+      const r = await fetch('/api/state?role=player&code=' + encodeURIComponent(v) + '&playerId=');
+      if (!r.ok) { $('#codeError').textContent = 'الكود غلط — شوفه على الشاشة تاني'; return; }
+      const d = await r.json();
+      code = d.quiz.code;
+      quizName = d.quiz.name;
+      history.replaceState(null, '', '/j/' + code);
+      $('[data-test="quiz-tag"]').textContent = quizName;
+      show('join');
+    });
+    $('#codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#codeBtn').click(); });
+  }
 
   async function join() {
     const input = $('#nameInput');
