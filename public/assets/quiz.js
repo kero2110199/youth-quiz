@@ -109,6 +109,7 @@
       correct: Number(q.correct) || 0,
       image: typeof q.image === 'string' ? q.image : '',
       explain: typeof q.explain === 'string' ? q.explain : '',
+      type: q.type === 'tf' ? 'tf' : 'mcq',
     }));
   }
 
@@ -151,8 +152,12 @@
       row.innerHTML = `
         <div class="qrow-head">
           <b>سؤال ${qi + 1}</b>
+          <select class="qtype" data-test="q-type-${qi}" title="نوع السؤال">
+            <option value="mcq"${q.type !== 'tf' ? ' selected' : ''}>اختيار من متعدد</option>
+            <option value="tf"${q.type === 'tf' ? ' selected' : ''}>صح أو غلط</option>
+          </select>
           <div class="qrow-tools">
-            <button class="mini" data-addopt>+ اختيار</button>
+            ${q.type === 'tf' ? '' : '<button class="mini" data-addopt>+ اختيار</button>'}
             <button class="mini danger" data-delq>حذف</button>
           </div>
         </div>
@@ -166,8 +171,30 @@
         <div class="opts"></div>
         <textarea class="qexplain" data-test="q-explain-${qi}" placeholder="شرح يظهر بعد السؤال (اختياري)" rows="2">${esc(q.explain || '')}</textarea>
         <div class="qrow-hint">اختار الدايرة اللي جنب الإجابة الصح</div>`;
+      row.querySelector('.qtype').addEventListener('change', (e) => {
+        if (e.target.value === 'tf') {
+          q.type = 'tf';
+          q.options = ['صح', 'غلط'];
+          q.correct = 0;
+        } else {
+          q.type = 'mcq';
+          q.options = ['', '', '', ''];
+          q.correct = 0;
+        }
+        renderEditor();
+      });
       const opts = row.querySelector('.opts');
-      q.options.forEach((opt, oi) => {
+      if (q.type === 'tf') {
+        ['صح', 'غلط'].forEach((label, oi) => {
+          const l = document.createElement('label');
+          l.className = 'opt' + (q.correct === oi ? ' is-correct' : '');
+          l.innerHTML = `<input type="radio" name="correct-${qi}" ${q.correct === oi ? 'checked' : ''} data-test="q-${qi}-correct-${oi}" />
+            <span class="mark">${oi === 0 ? '✓' : '✗'}</span>
+            <span class="otext" style="padding:.5rem .6rem;font-weight:800">${label}</span>`;
+          l.querySelector('input[type=radio]').addEventListener('change', () => { q.correct = oi; renderEditor(); });
+          opts.appendChild(l);
+        });
+      } else q.options.forEach((opt, oi) => {
         const l = document.createElement('label');
         l.className = 'opt' + (q.correct === oi ? ' is-correct' : '');
         l.innerHTML = `<input type="radio" name="correct-${qi}" ${q.correct === oi ? 'checked' : ''} data-test="q-${qi}-correct-${oi}" />
@@ -233,6 +260,10 @@
     if (!draft.length) throw new Error('لازم سؤال واحد على الأقل');
     draft.forEach((q, i) => {
       if (!q.text.trim()) throw new Error('السؤال رقم ' + (i + 1) + ': النص ناقص');
+      if (q.type === 'tf') {
+        if (!(q.correct === 0 || q.correct === 1)) throw new Error('السؤال رقم ' + (i + 1) + ': حدد صح أو غلط');
+        return;
+      }
       if (q.options.length < 2 || q.options.length > 6) throw new Error('السؤال رقم ' + (i + 1) + ': من ٢ لـ ٦ اختيارات');
       q.options.forEach((o, oi) => { if (!String(o).trim()) throw new Error('السؤال رقم ' + (i + 1) + ': الاختيار ' + (oi + 1) + ' فاضي'); });
       if (!(q.correct >= 0 && q.correct < q.options.length)) throw new Error('السؤال رقم ' + (i + 1) + ': حدد الإجابة الصح');
@@ -241,7 +272,7 @@
   }
 
   $('[data-test="add-q"]').addEventListener('click', () => {
-    draft.push({ text: '', options: ['', '', '', ''], correct: 0 });
+    draft.push({ text: '', options: ['', '', '', ''], correct: 0, type: 'mcq' });
     renderEditor();
     const rows = document.querySelectorAll('.qrow');
     if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'center' });
@@ -250,7 +281,7 @@
   $('[data-test="save-qs"]').addEventListener('click', async () => {
     try {
       validateDraft();
-      const body = draft.map((q) => ({ text: q.text.trim(), options: q.options.map((o) => String(o).trim()), correct: q.correct }));
+      const body = draft.map((q) => ({ text: q.text.trim(), options: q.options.map((o) => String(o).trim()), correct: q.correct, ...(q.type === 'tf' ? { type: 'tf' } : {}) }));
       const d = await api('/api/admin/quiz', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: quizId, action: 'questions', questions: body }) });
       await load();
       toast(d.persisted ? 'اتحفظ ' + d.count + ' سؤال ✅' : 'اتحفظ محلياً بس — ' + (d.persistError || 'الحفظ الدائم مش متظبط'));

@@ -343,7 +343,7 @@
       b.dataset.choice = String(i);
       b.dataset.test = 'answer-' + i;
       b.style.animationDelay = (i * 0.04) + 's';
-      b.innerHTML = `<span class="shape">${SHAPES[i] || '●'}</span><span class="txt">${esc(opt)}</span>`;
+      b.innerHTML = `<span class="shape">${q.type === 'tf' ? (i === 0 ? '✓' : '✗') : (SHAPES[i] || '●')}</span><span class="txt">${esc(opt)}</span>`;
       b.addEventListener('click', () => pick(i));
       box.appendChild(b);
     });

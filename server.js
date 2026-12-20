@@ -96,6 +96,18 @@ function normalizeQuestions(raw) {
     if (typeof correct !== 'number' || !Number.isInteger(correct) || correct < 0 || correct >= options.length) {
       throw new Error(`السؤال رقم ${i + 1}: لازم تحدد رقم الإجابة الصح (correct) من 0`);
     }
+    /* نوع السؤال: اختيار من متعدد (افتراضي) أو صح/غلط */
+    const isTF = q.type === 'tf' || q.type === 'truefalse' ||
+      (options.length === 2 && options[0] === 'صح' && options[1] === 'غلط');
+    if (isTF) {
+      const raw = q.correct;
+      let tfCorrect = 0;
+      if (raw === 1 || raw === '1' || raw === 'ب' || raw === 'غلط' || raw === false || raw === 'false') tfCorrect = 1;
+      else if (raw === 0 || raw === '0' || raw === 'أ' || raw === 'صح' || raw === true || raw === 'true') tfCorrect = 0;
+      else throw new Error(`السؤال رقم ${i + 1}: إجابة صح/غلط لازم تكون «صح» أو «غلط»`);
+      out.push({ text: String(text), options: ['صح', 'غلط'], correct: tfCorrect, type: 'tf', ...(q.explain && String(q.explain).trim() ? { explain: String(q.explain).trim().slice(0, 600) } : {}), ...(q.image ? { image: q.image } : {}) });
+      return;
+    }
     const item = { text: String(text), options, correct };
     const d = Number(q.duration);
     if (Number.isFinite(d) && d >= 3 && d <= 300) item.duration = Math.round(d);
@@ -344,7 +356,7 @@ function snapshot(quiz, r, client, ctx) {
   if (r.phase === 'ready') base.readyUntil = r.readyUntil;
   if (r.phase === 'question' || r.phase === 'reveal') {
     const q = quiz.questions[r.qIndex];
-    if (q) base.question = { text: q.text, options: q.options, index: r.qIndex, image: q.image || '' };
+    if (q) base.question = { text: q.text, options: q.options, index: r.qIndex, image: q.image || '', type: q.type || 'mcq' };
     if (r.phase === 'question') { base.qEndsAt = r.qEnd; base.qStartedAt = r.qStart; }
   }
   if (r.phase === 'reveal' || r.phase === 'scoreboard' || r.phase === 'final') {
@@ -531,7 +543,7 @@ function buildResult(quiz, r) {
     startedAt: r.gameStartedAt || 0,
     endedAt: Date.now(),
     duration: r.duration,
-    questions: qs.map((q) => ({ text: q.text, options: q.options.slice(), correct: q.correct, explain: q.explain || '', image: q.image || '' })),
+    questions: qs.map((q) => ({ text: q.text, options: q.options.slice(), correct: q.correct, explain: q.explain || '', image: q.image || '', type: q.type || 'mcq' })),
     players,
   };
 }
@@ -733,23 +745,61 @@ function questionsFromRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
   const items = [];
   const errors = [];
-  const start = list.length && String((list[0] || [])[0] || '').includes('السؤال') ? 1 : 0;
+  /* بنقرا العناوين لو موجودة عشان ترتيب الأعمدة يبقى مرن، وإلا بنمشي على الترتيب الافتراضي */
+  const header = (list[0] || []).map((c) => String(c == null ? '' : c).trim());
+  const hasHeader = header.some((h) => h.includes('السؤال'));
+  const findCol = (...names) => {
+    for (const n of names) {
+      const i = header.findIndex((h) => h.replace(/\s+/g, '').includes(n));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const col = hasHeader ? {
+    q: findCol('السؤال'),
+    a: findCol('اختيارأ', 'اختيار أ'),
+    b: findCol('اختيارب', 'اختيار ب'),
+    c: findCol('اختيارج', 'اختيار ج'),
+    d: findCol('اختيارد', 'اختيار د'),
+    correct: findCol('الإجابةالصح', 'الاجابةالصح', 'الإجابة الصح'),
+    explain: findCol('الشرح'),
+    image: findCol('لينكصورة', 'لينك صورة', 'صورة'),
+    type: findCol('النوع', 'نوعالسؤال', 'نوع السؤال'),
+  } : { q: 0, a: 1, b: 2, c: 3, d: 4, correct: 5, explain: 6, image: 7, type: -1 };
+  if (col.q < 0) col.q = 0;
+  const start = hasHeader ? 1 : 0;
   for (let i = start; i < list.length; i++) {
     const rowNo = i + 1;                      // رقم الصف زي ما هو في الإكسل
     const cells = (list[i] || []).map((c) => String(c == null ? '' : c).trim());
     if (!cells.some(Boolean)) continue;       // صف فاضي بنعديه
-    const qText = cells[0] || '';
-    const rawOpts = [cells[1] || '', cells[2] || '', cells[3] || '', cells[4] || ''];
-    const explain = cells[6] || '';
-    const imageUrl = cells[7] || '';
+    const qText = cells[col.q] || '';
+    const rawOpts = [cells[col.a] || '', cells[col.b] || '', cells[col.c] || '', cells[col.d] || ''];
+    const explain = col.explain >= 0 ? (cells[col.explain] || '') : '';
+    const imageUrl = col.image >= 0 ? (cells[col.image] || '') : '';
+    const typeCell = col.type >= 0 ? String(cells[col.type] || '') : '';
+    const isTF = /صح\s*\/?\s*غلط|صح أو غلط|true\s*\/?\s*false/i.test(typeCell);
     const problems = [];
     if (!qText) problems.push('نص السؤال فاضي');
+    const answerRaw = col.correct >= 0 ? String(cells[col.correct] || '').trim() : '';
+    if (isTF) {
+      const key = answerRaw.replace(/\s+/g, '');
+      let tfCorrect = null;
+      if (/^(صح|صحيح|true|أ|ا|1|a)$/i.test(key)) tfCorrect = 0;
+      else if (/^(غلط|خطأ|false|ب|2|b)$/i.test(key)) tfCorrect = 1;
+      if (tfCorrect === null) problems.push('سؤال صح/غلط لازم الإجابة تكون «صح» أو «غلط»');
+      if (problems.length) { errors.push({ row: rowNo, question: qText.slice(0, 70), problems }); continue; }
+      const tfItem = { text: qText.slice(0, 400), options: ['صح', 'غلط'], correct: tfCorrect, type: 'tf' };
+      if (explain) tfItem.explain = explain.slice(0, 600);
+      if (imageUrl) tfItem.imageUrl = imageUrl.slice(0, 500);
+      items.push(tfItem);
+      continue;
+    }
     let last = rawOpts.length - 1;
     while (last >= 0 && !rawOpts[last]) last--;
     const options = rawOpts.slice(0, last + 1);
     if (options.length < 2) problems.push('محتاج اختيارين على الأقل (أ و ب)');
     if (options.some((o) => !o)) problems.push('في اختيار فاضي في النص');
-    const keyRaw = String(cells[5] || '').trim().replace(/\s+/g, '');
+    const keyRaw = answerRaw.replace(/\s+/g, '');
     const correct = IMPORT_LETTERS[keyRaw];
     if (correct === undefined) problems.push('الإجابة الصح لازم تكون أ أو ب أو ج أو د');
     else if (correct >= options.length) problems.push('الإجابة الصح بتشاور على اختيار فاضي');
@@ -1136,6 +1186,7 @@ const server = http.createServer(async (req, res) => {
         const cleaned = [];
         for (const q of list) {
           const item = { text: q.text, options: q.options, correct: q.correct };
+          if (q.type === 'tf') { item.type = 'tf'; item.options = ['صح', 'غلط']; }
           if (q.explain) item.explain = q.explain;
           if (q.imageUrl) {
             const data = await inlineImage(q.imageUrl);

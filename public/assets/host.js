@@ -202,7 +202,7 @@
         d.dataset.choice = String(i);
         d.dataset.test = 'host-answer-' + i;
         d.style.animationDelay = (i * 0.04) + 's';
-        d.innerHTML = `<span class="shape">${SHAPES[i] || '●'}</span><span class="txt">${esc(opt)}</span>`;
+        d.innerHTML = `<span class="shape">${q.type === 'tf' ? (i === 0 ? '✓' : '✗') : (SHAPES[i] || '●')}</span><span class="txt">${esc(opt)}</span>`;
         box.appendChild(d);
       });
     }
@@ -221,6 +221,7 @@
         <div class="host-bar">
           <span class="pill">الإجابة الصح</span>
           <span class="pill" data-test="reveal-answered">جاوبوا 0</span>
+          <span class="pill" data-test="reveal-dist-pill">📊 توزيع الإجابات</span>
         </div>
         <img class="host-qimg" data-test="question-img" alt="" style="display:none" />
         <h1 class="host-q" data-test="question-text"></h1>
@@ -236,12 +237,20 @@
         d.className = 'host-answer' + (i === snap.correctIndex ? ' is-correct' : ' is-wrong');
         d.dataset.choice = String(i);
         d.dataset.test = 'host-answer-' + i;
-        d.innerHTML = `<span class="shape">${SHAPES[i] || '●'}</span><span class="txt">${esc(opt)}</span><span class="cnt" data-cnt="${i}">0</span>`;
+        d.innerHTML = `<span class="shape">${q.type === 'tf' ? (i === 0 ? '✓' : '✗') : (SHAPES[i] || '●')}</span><span class="txt">${esc(opt)}</span>
+          <span class="dist" data-test="dist-${i}"><i data-bar="${i}"></i></span>
+          <span class="pct" data-pct="${i}">0%</span><span class="cnt" data-cnt="${i}">0</span>`;
         box.appendChild(d);
       });
     }
     $('[data-test="reveal-answered"]').textContent = 'جاوبوا ' + (snap.answersCount || 0) + '/' + (snap.playerCount || 0);
+    const answeredN = (snap.counts || []).reduce((a, b) => a + (Number(b) || 0), 0);
     (snap.counts || []).forEach((c, i) => {
+      const pct = answeredN ? Math.round((Number(c) / answeredN) * 100) : 0;
+      const bar = s.querySelector(`[data-bar="${i}"]`);
+      if (bar) bar.style.width = pct + '%';
+      const pctEl = s.querySelector(`[data-pct="${i}"]`);
+      if (pctEl) pctEl.textContent = pct + '%';
       const el = s.querySelector(`[data-cnt="${i}"]`);
       if (el) el.textContent = c;
     });

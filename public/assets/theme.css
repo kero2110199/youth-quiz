@@ -551,6 +551,28 @@ body::after {
 .host-answer .txt { flex: 1; }
 .host-answer.is-correct { outline: 5px solid #fff; outline-offset: -5px; }
 .host-answer.is-wrong { opacity: 0.42; }
+.host-answer .dist {
+  width: clamp(70px, 12vw, 160px);
+  height: 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  flex: none;
+}
+.host-answer .dist i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #fff2b8, #ffffff); transition: width 0.6s ease; }
+.host-answer.is-correct .dist i { background: linear-gradient(90deg, #ffffff, #eaffef); }
+.host-answer .pct { min-width: 3.2rem; text-align: end; font-weight: 800; font-size: 0.9em; }
+.qtype {
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 0.3rem 0.5rem;
+}
+.qtype option { color: #22203a; }
 .host-answer .cnt {
   font-size: 1.5rem;
   background: rgba(0, 0, 0, 0.3);
