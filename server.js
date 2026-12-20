@@ -1050,7 +1050,7 @@ const server = http.createServer(async (req, res) => {
         invalid: parsed.errors.length,
         withImages,
         errors: parsed.errors,
-        questions: parsed.items.map((q) => ({ text: q.text, options: q.options, correct: q.correct, explain: q.explain || '', imageUrl: q.imageUrl || '' })),
+        questions: parsed.items.map((q) => ({ text: q.text, options: q.options, correct: q.correct, explain: q.explain || '', imageUrl: q.imageUrl || '', type: q.type || 'mcq' })),
         quiz: { id: quiz.id, name: quiz.name, questionCount: quiz.questions.length },
       });
     }
