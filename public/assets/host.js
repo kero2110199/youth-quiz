@@ -293,6 +293,7 @@
         <div class="host-board" style="max-width:640px;width:100%" data-test="host-board"></div>
         <div style="display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center">
           ${primary('إعادة اللعب بنفس اللاعبين 🔁', 'replay', 'sunny')}
+          <a class="btn ghost" data-test="answers" href="/answers?quiz=${encodeURIComponent(snap.quiz.id)}" target="_blank" rel="noopener">إجابات اللاعبين 👀</a>
           <a class="btn ghost" data-test="export" href="/api/admin/export?quiz=${encodeURIComponent(snap.quiz.id)}" download>تنزيل النتايج (Excel) ⬇️</a>
           ${primary('لعبة جديدة 🔄', 'reset', 'ghost')}
         </div>

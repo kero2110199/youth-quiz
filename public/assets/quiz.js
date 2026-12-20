@@ -36,6 +36,11 @@
     if (document.activeElement !== inp) inp.value = quiz.duration;
     $('[data-test="start"]').href = '/host?quiz=' + encodeURIComponent(quiz.id);
     $('[data-test="open-player"]').href = joinUrl();
+    const ansBtn = $('[data-test="answers"]');
+    if (ansBtn) {
+      ansBtn.href = '/answers?quiz=' + encodeURIComponent(quiz.id);
+      ansBtn.style.display = quiz.hasResult ? '' : 'none';
+    }
     if (window.bootDone) window.bootDone();
   }
 

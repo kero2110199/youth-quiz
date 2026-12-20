@@ -11,6 +11,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
+const { buildWorkbook } = require('./lib/xlsx');
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -286,6 +287,8 @@ function rt(quizId) {
     r = {
       phase: 'lobby', qIndex: -1, duration: dv, qStart: 0, qEnd: 0, readyUntil: 0,
       players: new Map(), blocked: new Map(), answers: new Map(),
+      log: new Map(),            // playerId -> [إجابة كل سؤال] عشان شاشة «إجابات اللاعبين»
+      gameStartedAt: 0, resultSaved: false,
       banned: { cids: new Set(), names: new Set() },
       clients: new Set(), timer: null, bcTimer: null,
     };
@@ -456,6 +459,9 @@ function startGame(quiz, r) {
   clearTimer(r);
   for (const p of r.players.values()) resetPlayerStats(p);
   r.answers.clear();
+  r.log = new Map();
+  r.resultSaved = false;
+  r.gameStartedAt = Date.now();
   r.qIndex = -1;
   nextQuestion(quiz, r);
 }
@@ -463,7 +469,7 @@ function startGame(quiz, r) {
 function nextQuestion(quiz, r) {
   clearTimer(r);
   r.qIndex += 1;
-  if (r.qIndex >= quiz.questions.length) { r.phase = 'final'; broadcast(quiz); return; }
+  if (r.qIndex >= quiz.questions.length) { finishGame(quiz, r); return; }
   startQuestion(quiz, r);
 }
 
@@ -472,8 +478,70 @@ function resetGame(quiz, r) {
   r.phase = 'lobby';
   r.qIndex = -1;
   r.answers.clear();
+  r.log = new Map();
+  r.resultSaved = false;
+  r.gameStartedAt = 0;
   for (const p of r.players.values()) resetPlayerStats(p);
   broadcast(quiz);
+}
+
+/* ============================ حفظ نتيجة الجولة ============================ */
+/* أول ما الجولة تخلص بنحفظ إجابات كل لاعب سؤال بسؤال مع المسابقة نفسها،
+   عشان شاشة «إجابات اللاعبين» تفضل موجودة بعد ما الغرفة تتقفل وبعد ريستارت السيرفر. */
+function finishGame(quiz, r) {
+  clearTimer(r);
+  r.phase = 'final';
+  saveResult(quiz, r);
+  broadcast(quiz);
+}
+
+function buildResult(quiz, r) {
+  const qs = quiz.questions || [];
+  const order = ranked(r);
+  const players = order.map((row) => {
+    const p = r.players.get(row.id);
+    const log = r.log.get(row.id) || [];
+    const answers = qs.map((q, i) => {
+      const a = log[i];
+      if (!a) return null;
+      return {
+        choice: a.choice,
+        correct: a.choice === q.correct,
+        ms: Math.max(0, Math.round(a.ms || 0)),
+        at: a.at || 0,
+        points: a.points || 0,
+      };
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      score: p ? p.score || 0 : row.score || 0,
+      correctCount: answers.filter((a) => a && a.correct).length,
+      answered: answers.filter(Boolean).length,
+      answers,
+    };
+  });
+  return {
+    at: Date.now(),
+    startedAt: r.gameStartedAt || 0,
+    endedAt: Date.now(),
+    duration: r.duration,
+    questions: qs.map((q) => ({ text: q.text, options: q.options.slice(), correct: q.correct, explain: q.explain || '', image: q.image || '' })),
+    players,
+  };
+}
+
+function saveResult(quiz, r) {
+  if (r.resultSaved) return;
+  if (!(quiz.questions || []).length) return;
+  const anyAnswer = [...r.log.values()].some((list) => list && list.some(Boolean));
+  if (!r.players.size && !anyAnswer) return;   // مفيش جولة حقيقية تتحفظ
+  r.resultSaved = true;
+  try {
+    quiz.lastResult = buildResult(quiz, r);
+    saveStore();
+    commitStore().catch(() => {});
+  } catch (e) { console.log('[result] save failed', String(e.message || e)); }
 }
 
 function replayGame(quiz, r) { resetGame(quiz, r); }
@@ -532,6 +600,10 @@ function submitAnswer(quiz, r, playerId, choice) {
   const correct = choice === q.correct;
   const points = correct ? Math.round(100 + 900 * ratio) : 0;
   r.answers.set(playerId, { choice, at: now, points, correct });
+  /* بنسجّل الإجابة في سجل الجولة (بتوقيتها) عشان شاشة الإجابات بعد كده */
+  const log = r.log.get(playerId) || [];
+  log[r.qIndex] = { choice, at: now, ms: Math.max(0, now - r.qStart), points, correct };
+  r.log.set(playerId, log);
   /* لو كل اللاعبين النشطين (المتصلين) جاوبوا، نقفل السؤال بدري — اللاعب اللي فصل بنستناه 20 ثانية بس */
   const allAnswered = () => activePlayerIds(r).every((id) => r.answers.has(id));
   if (allAnswered()) {
@@ -539,6 +611,110 @@ function submitAnswer(quiz, r, playerId, choice) {
   }
   scheduleBroadcast(quiz);
   return { ok: true };
+}
+
+/* ============================ ملف الإكسل ============================ */
+const CHOICE_LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+const choiceLabel = (i) => CHOICE_LETTERS[i] || String(i + 1);
+const secs = (ms) => (Math.max(0, Number(ms) || 0) / 1000).toFixed(1) + 'ث';
+const arDate = (t) => {
+  try {
+    return new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(t || Date.now()));
+  } catch (_) { return new Date(t || Date.now()).toISOString(); }
+};
+
+function buildResultsWorkbook(quiz, result, rankedList) {
+  const qs = (result && result.questions) || quiz.questions || [];
+  const players = (result && result.players) || [];
+  const total = qs.length;
+
+  /* ---------- شيت 1: الترتيب ---------- */
+  const rankRows = [[
+    { v: 'الترتيب', s: 'head' }, { v: 'الاسم', s: 'head' }, { v: 'النقاط', s: 'head' },
+    { v: 'عدد الصح', s: 'head' }, { v: 'عدد الأسئلة', s: 'head' }, { v: 'نسبة الصح', s: 'head' },
+  ]];
+  if (players.length) {
+    players.forEach((p, i) => {
+      const pct = total ? Math.round(((p.correctCount || 0) / total) * 100) : 0;
+      rankRows.push([
+        { v: i + 1, s: 'num' }, { v: p.name, s: 'def' }, { v: p.score || 0, s: 'num' },
+        { v: p.correctCount || 0, s: 'num' }, { v: total, s: 'num' }, { v: pct + '%', s: 'num' },
+      ]);
+    });
+  } else {
+    (rankedList || []).forEach((p, i) => rankRows.push([
+      { v: i + 1, s: 'num' }, { v: p.name, s: 'def' }, { v: p.score || 0, s: 'num' },
+      { v: p.correctCount || 0, s: 'num' }, { v: total, s: 'num' }, { v: '', s: 'num' },
+    ]));
+  }
+
+  /* ---------- شيت 2: إجابات اللاعبين ---------- */
+  const head = [{ v: 'الاسم', s: 'head' }];
+  qs.forEach((_, i) => head.push({ v: 'س' + (i + 1), s: 'head' }));
+  head.push({ v: 'الصح', s: 'head' }, { v: 'النسبة', s: 'head' });
+
+  const rows = [
+    [{ v: 'إجابات اللاعبين — ' + quiz.name, s: 'title' }],
+    [{ v: (result ? 'الجولة: ' + arDate(result.at) : 'مفيش جولة محفوظة') + ' · عدد اللاعبين: ' + players.length + ' · عدد الأسئلة: ' + total, s: 'muted' }],
+    [{ v: 'الأخضر = إجابة صح · الأحمر = إجابة غلط · فاضي = مجاوبش · تحت كل اختيار وقته', s: 'muted' }],
+    head,
+  ];
+  players.forEach((p) => {
+    const row = [{ v: p.name, s: 'sub' }];
+    qs.forEach((q, i) => {
+      const a = (p.answers || [])[i];
+      if (!a) { row.push({ v: '—', s: 'num' }); return; }
+      const txt = choiceLabel(a.choice) + ' · ' + secs(a.ms);
+      row.push({ v: txt, s: a.correct ? 'ok' : 'bad' });
+    });
+    const pct = total ? Math.round(((p.correctCount || 0) / total) * 100) : 0;
+    row.push({ v: (p.correctCount || 0) + '/' + total, s: 'num' }, { v: pct + '%', s: 'num' });
+    rows.push(row);
+  });
+  if (!players.length) rows.push([{ v: 'لسه مفيش نتيجة محفوظة للمسابقة دي — النتيجة بتتحفظ أول ما الجولة تخلص', s: 'muted' }]);
+
+  /* مفتاح الأسئلة تحت الجدول: نص السؤال + الإجابة الصح + الشرح */
+  rows.push([]);
+  rows.push([{ v: 'مفتاح الأسئلة', s: 'title' }]);
+  qs.forEach((q, i) => {
+    rows.push([{ v: 'س' + (i + 1) + ': ' + q.text, s: 'sub' }]);
+    rows.push([{ v: 'الإجابة الصح: ' + choiceLabel(q.correct) + ') ' + (q.options[q.correct] || ''), s: 'okNum' }]);
+    if (q.explain) rows.push([{ v: 'الشرح: ' + q.explain, s: 'muted' }]);
+    rows.push([]);
+  });
+  const answerCols = [22].concat(qs.map(() => 11), [9, 9]);
+
+  /* ---------- شيت 3: توزيع الإجابات ---------- */
+  const distRows = [[{ v: 'توزيع إجابات كل سؤال', s: 'title' }], []];
+  qs.forEach((q, i) => {
+    const counts = new Array(q.options.length).fill(0);
+    let answered = 0;
+    players.forEach((p) => {
+      const a = (p.answers || [])[i];
+      if (!a) return;
+      if (counts[a.choice] !== undefined) counts[a.choice] += 1;
+      answered += 1;
+    });
+    distRows.push([{ v: 'س' + (i + 1) + ': ' + q.text, s: 'sub' }]);
+    q.options.forEach((opt, oi) => {
+      const isCorrect = oi === q.correct;
+      const pct = answered ? Math.round((counts[oi] / answered) * 100) : 0;
+      distRows.push([
+        { v: choiceLabel(oi) + (isCorrect ? ' ✓' : ''), s: isCorrect ? 'okNum' : 'num' },
+        { v: opt, s: isCorrect ? 'ok' : 'def' },
+        { v: counts[oi], s: isCorrect ? 'okNum' : 'num' },
+        { v: pct + '%', s: isCorrect ? 'okNum' : 'num' },
+      ]);
+    });
+    distRows.push([{ v: 'جاوبوا: ' + answered + ' من ' + players.length, s: 'muted' }]);
+    distRows.push([]);
+  });
+
+  return buildWorkbook([
+    { name: 'الترتيب', cols: [9, 24, 12, 11, 12, 11], rows: rankRows },
+    { name: 'إجابات اللاعبين', cols: answerCols, rows, freeze: false },
+    { name: 'توزيع الإجابات', cols: [8, 40, 10, 9], rows: distRows, freeze: false },
+  ]);
 }
 
 /* ============================ الشبكة ============================ */
@@ -623,6 +799,7 @@ const server = http.createServer(async (req, res) => {
   try {
     /* ---------- صفحات ---------- */
     if (req.method === 'GET' && p === '/admin') return serveFile(res, path.join(PUBLIC, 'admin.html'));
+    if (req.method === 'GET' && (p === '/answers' || p === '/admin/answers')) return serveFile(res, path.join(PUBLIC, 'answers.html'));
     if (req.method === 'GET' && /^\/admin\/quiz\/[A-Za-z0-9]+$/.test(p)) return serveFile(res, path.join(PUBLIC, 'quiz.html'));
     if (req.method === 'GET' && (p === '/host' || p === '/host/')) return serveFile(res, path.join(PUBLIC, 'host.html'));
     if (req.method === 'GET' && (p === '/' || p === '/index.html' || p.startsWith('/j/'))) {
@@ -703,31 +880,52 @@ const server = http.createServer(async (req, res) => {
           questionCount: q.questions.length,
           phase: rt(q.id).phase,
           playerCount: rt(q.id).players.size,
+          hasResult: !!(q.lastResult && q.lastResult.players),
+          resultAt: q.lastResult ? q.lastResult.at : 0,
+          resultPlayers: q.lastResult && q.lastResult.players ? q.lastResult.players.length : 0,
           joinUrls: joinUrls(q.code),
         })),
         joinBase: joinUrls(''),
       });
     }
+    /* ---------- الأدمن: إجابات اللاعبين ---------- */
+    if (req.method === 'GET' && p === '/api/admin/results') {
+      if (!sessionFromReq(req)) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
+      const quiz = findQuiz(String(url.searchParams.get('quiz') || '')) || findQuizByCode(url.searchParams.get('code'));
+      if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
+      const r = rt(quiz.id);
+      /* لو الغرفة لسه في النهاية بنبني النتيجة الحيّة، وإلا بنقرأ المحفوظة */
+      let result = quiz.lastResult || null;
+      if (r.phase === 'final' && r.log.size) {
+        try { result = buildResult(quiz, r); } catch (_) {}
+      }
+      return json(res, 200, {
+        ok: true,
+        result,
+        live: r.phase === 'final',
+        quiz: { id: quiz.id, name: quiz.name, code: quiz.code, questionCount: quiz.questions.length },
+      });
+    }
+
     if (req.method === 'GET' && p === '/api/admin/export') {
       const s2 = sessionFromReq(req);
       if (!s2) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
       const quiz = findQuiz(String(url.searchParams.get('quiz') || '')) || findQuizByCode(url.searchParams.get('code'));
       if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
       const r = rt(quiz.id);
-      const rows = ranked(r).map((pl, i) => [i + 1, pl.name, pl.score, pl.correctCount || 0, quiz.questions.length]);
-      const head = ['الترتيب', 'الاسم', 'النقاط', 'عدد الصح', 'عدد الأسئلة'];
-      const cell = (v) => {
-        const t = String(v == null ? '' : v);
-        return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-      };
-      const csv = '\uFEFF' + [head, ...rows].map((line) => line.map(cell).join(',')).join('\r\n') + '\r\n';
-      const fname = 'نتايج-' + String(quiz.name || 'quiz').replace(/[^\p{L}\p{N}_-]+/gu, '-') + '.csv';
+      let result = quiz.lastResult || null;
+      if (r.phase === 'final' && r.log.size) {
+        try { result = buildResult(quiz, r); } catch (_) {}
+      }
+      const wb = buildResultsWorkbook(quiz, result, ranked(r));
+      const fname = 'نتايج-' + String(quiz.name || 'quiz').replace(/[^\p{L}\p{N}_-]+/gu, '-') + '.xlsx';
       res.writeHead(200, {
-        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition': "attachment; filename=\"" + encodeURIComponent(fname) + "\"; filename*=UTF-8''" + encodeURIComponent(fname),
+        'Content-Length': wb.length,
         'Cache-Control': 'no-store',
       });
-      return res.end(csv);
+      return res.end(wb);
     }
     if (req.method === 'GET' && p === '/api/admin/quiz') {
       if (!sessionFromReq(req)) return json(res, 401, { ok: false });
@@ -742,6 +940,7 @@ const server = http.createServer(async (req, res) => {
           duration: Number.isFinite(quiz.duration) ? quiz.duration : 15,
           questions: quiz.questions,
           phase: r.phase, playerCount: r.players.size,
+          hasResult: !!(quiz.lastResult && quiz.lastResult.players),
           joinUrls: joinUrls(quiz.code),
         },
         persist: { enabled: !!GH.token, repo: GH.repo, path: GH.path, last: lastCommit },
@@ -942,7 +1141,7 @@ const server = http.createServer(async (req, res) => {
           break;
         }
         case 'block': blockPlayer(quiz, r, String(body.playerId || ''), body.blocked !== false); break;
-        case 'end': clearTimer(r); r.phase = 'final'; broadcast(quiz); break;
+        case 'end': finishGame(quiz, r); break;
         default: return json(res, 400, { ok: false, error: 'أمر مش معروف' });
       }
       return json(res, 200, { ok: true, phase: r.phase, qIndex: r.qIndex });

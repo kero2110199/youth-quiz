@@ -131,6 +131,7 @@
       </div>
       <div class="qcard-actions">
         <a class="btn" href="/admin/quiz/${encodeURIComponent(q.id)}" data-act="open">افتح المسابقة 🎬</a>
+        ${q.hasResult ? `<a class="btn ghost" href="/answers?quiz=${encodeURIComponent(q.id)}" data-act="answers" data-test="answers-${q.id}">إجابات اللاعبين 👀 (${q.resultPlayers || 0})</a>` : ''}
       </div>`;
 
     el.querySelector('[data-act="copy"]').addEventListener('click', async () => {
