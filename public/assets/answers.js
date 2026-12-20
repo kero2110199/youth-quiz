@@ -45,7 +45,7 @@
     $('[data-test="open-quiz"]').href = '/admin/quiz/' + encodeURIComponent(quiz.id || quizId);
     const players = (result && result.players) || [];
     const questions = (result && result.questions) || [];
-    $('[data-test="result-date"]').textContent = result ? 'الجولة: ' + fmtDate(result.at) : 'مفيش جولة محفوظة';
+    $('[data-test="result-date"]').textContent = result ? 'الجولة: ' + fmtDate(result.at) : 'مفيش نتيجة محفوظة';
     $('[data-test="players-count"]').textContent = players.length + ' لاعب';
     $('[data-test="qcount"]').textContent = questions.length + ' سؤال';
     $('[data-test="export"]').href = '/api/admin/export?quiz=' + encodeURIComponent(quiz.id || quizId);

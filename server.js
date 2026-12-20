@@ -212,6 +212,7 @@ async function syncStoreFromGitHub() {
     const parsed = JSON.parse(Buffer.from(d.content, 'base64').toString('utf8'));
     if (parsed && Array.isArray(parsed.quizzes) && parsed.quizzes.length) {
       store = parsed;
+      RESULTS.clear();
       saveStore();
       console.log('[sync] loaded quiz data from GitHub', d.sha);
     }
@@ -279,6 +280,9 @@ function sessionFromReq(req) {
 /* ============================ حالة التشغيل ============================ */
 
 const RUN = new Map(); // quizId -> runtime
+/* نتايج آخر جولة لكل مسابقة — في الذاكرة بس (مش بتتحفظ على جيتهاب عشان أسماء اللاعبين ما تبقاش في ريبو عام) */
+const RESULTS = new Map(); // quizId -> result
+const resultOf = (quizId) => RESULTS.get(quizId) || null;
 function rt(quizId) {
   let r = RUN.get(quizId);
   if (!r) {
@@ -538,9 +542,8 @@ function saveResult(quiz, r) {
   if (!r.players.size && !anyAnswer) return;   // مفيش جولة حقيقية تتحفظ
   r.resultSaved = true;
   try {
-    quiz.lastResult = buildResult(quiz, r);
-    saveStore();
-    commitStore().catch(() => {});
+    /* في الذاكرة بس: عمرها ما بتتكتب في ملف البيانات المزامن على جيتهاب */
+    RESULTS.set(quiz.id, buildResult(quiz, r));
   } catch (e) { console.log('[result] save failed', String(e.message || e)); }
 }
 
@@ -880,9 +883,9 @@ const server = http.createServer(async (req, res) => {
           questionCount: q.questions.length,
           phase: rt(q.id).phase,
           playerCount: rt(q.id).players.size,
-          hasResult: !!(q.lastResult && q.lastResult.players),
-          resultAt: q.lastResult ? q.lastResult.at : 0,
-          resultPlayers: q.lastResult && q.lastResult.players ? q.lastResult.players.length : 0,
+          hasResult: !!(resultOf(q.id) && resultOf(q.id).players && resultOf(q.id).players.length),
+          resultAt: resultOf(q.id) ? resultOf(q.id).at : 0,
+          resultPlayers: resultOf(q.id) && resultOf(q.id).players ? resultOf(q.id).players.length : 0,
           joinUrls: joinUrls(q.code),
         })),
         joinBase: joinUrls(''),
@@ -894,8 +897,8 @@ const server = http.createServer(async (req, res) => {
       const quiz = findQuiz(String(url.searchParams.get('quiz') || '')) || findQuizByCode(url.searchParams.get('code'));
       if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
       const r = rt(quiz.id);
-      /* لو الغرفة لسه في النهاية بنبني النتيجة الحيّة، وإلا بنقرأ المحفوظة */
-      let result = quiz.lastResult || null;
+      /* لو الغرفة لسه في النهاية بنبني النتيجة الحيّة، وإلا بنقرأ اللي في الذاكرة */
+      let result = resultOf(quiz.id);
       if (r.phase === 'final' && r.log.size) {
         try { result = buildResult(quiz, r); } catch (_) {}
       }
@@ -913,7 +916,7 @@ const server = http.createServer(async (req, res) => {
       const quiz = findQuiz(String(url.searchParams.get('quiz') || '')) || findQuizByCode(url.searchParams.get('code'));
       if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
       const r = rt(quiz.id);
-      let result = quiz.lastResult || null;
+      let result = resultOf(quiz.id);
       if (r.phase === 'final' && r.log.size) {
         try { result = buildResult(quiz, r); } catch (_) {}
       }
@@ -940,7 +943,7 @@ const server = http.createServer(async (req, res) => {
           duration: Number.isFinite(quiz.duration) ? quiz.duration : 15,
           questions: quiz.questions,
           phase: r.phase, playerCount: r.players.size,
-          hasResult: !!(quiz.lastResult && quiz.lastResult.players),
+          hasResult: !!(resultOf(quiz.id) && resultOf(quiz.id).players && resultOf(quiz.id).players.length),
           joinUrls: joinUrls(quiz.code),
         },
         persist: { enabled: !!GH.token, repo: GH.repo, path: GH.path, last: lastCommit },
@@ -972,6 +975,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'delete') {
         store.quizzes = store.quizzes.filter((q) => q.id !== quiz.id);
         RUN.delete(quiz.id);
+        RESULTS.delete(quiz.id);
         saveStore();
         commitStore();
         return json(res, 200, { ok: true });
@@ -1016,6 +1020,7 @@ const server = http.createServer(async (req, res) => {
           const list = normalizeQuestions(body.questions);
           quiz.questions = list;
           saveStore();
+          RESULTS.delete(quiz.id);      // الأسئلة اتغيرت، فنتايج الجولة القديمة مالهاش معنى
           resetGame(quiz, rt(quiz.id));
           const commit = await commitStore();
           return json(res, 200, { ok: true, count: list.length, persisted: !!commit.ok, persistError: commit.ok ? '' : commit.error });

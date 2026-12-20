@@ -49,6 +49,7 @@
     td.cell span { display: block; font-size: .62rem; opacity: .7; font-weight: 600; }
     td.cell.ok b { color: #8bffc0; }
     td.cell.bad b { color: #ff9aa8; }
+    .ans-note { font-size: .8rem; font-weight: 700; line-height: 1.6; color: rgba(255,255,255,.72); background: rgba(255,209,102,.1); border: 1px solid rgba(255,209,102,.35); border-radius: 14px; padding: .55rem .7rem; }
     .ans-empty { text-align: center; padding: 2rem 1rem; color: rgba(255,255,255,.7); font-weight: 700; }
     .ans-empty .em { font-size: 2.4rem; display: block; margin-bottom: .4rem; }
 
@@ -103,13 +104,18 @@
           <a class="btn" data-test="export" href="#" download>تنزيل الإكسل (نتايج + إجابات) ⬇️</a>
           <button class="btn ghost" data-test="refresh">تحديث 🔄</button>
         </div>
+        <div class="ans-note" data-test="note">
+          ℹ️ النتايج محفوظة على السيرفر طول ما الخدمة شغالة، وبتتمسح لو الخدمة عملت ريستارت (بتحصل لوحدها بعد فترة من غير استخدام).
+          عشان كده الأفضل تنزّل الإكسل بعد الاجتماع على طول.
+        </div>
       </section>
 
       <section class="card" style="padding:.7rem">
         <div class="ans-scroll" data-test="grid-wrap">
           <div class="ans-empty" data-test="empty" style="display:none">
             <span class="em">📭</span>
-            لسه مفيش نتيجة محفوظة للمسابقة دي — النتيجة بتتحفظ أوتوماتيك أول ما الجولة تخلص.
+            مفيش نتيجة محفوظة للمسابقة دي.<br />
+            النتيجة بتظهر هنا أول ما الجولة تخلص، وبتفضل لحد ما الخدمة تعمل ريستارت — لو الخدمة اتعملها ريستارت بعد الجولة، النتيجة بتروح.
           </div>
           <table class="ans-grid" data-test="grid" style="display:none">
             <thead><tr data-test="grid-head"></tr></thead>
