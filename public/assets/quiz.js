@@ -309,6 +309,88 @@
     } catch (e) { toast(e.message); }
   });
 
+  /* ---------- استيراد أسئلة من إكسل ---------- */
+  let pending = null;
+
+  function closeImport() {
+    $('#importOverlay').classList.remove('active');
+    pending = null;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+      fr.onerror = () => reject(new Error('مش عارفين نقرأ الملف'));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function renderImportPreview(d) {
+    $('[data-test="import-summary"]').innerHTML =
+      `اتقرأ <b>${d.valid}</b> سؤال سليم من أصل <b>${d.total}</b> صف` +
+      (d.invalid ? ` · <span style="color:var(--red)">${d.invalid} صف فيه مشكلة ومش هيتضاف</span>` : ' · كل الصفوف سليمة ✅') +
+      (d.withImages ? ` · ${d.withImages} سؤال فيه لينك صورة` : '') +
+      `<div style="font-size:.82rem;opacity:.7;margin-top:.25rem">المسابقة دلوقتي فيها ${d.quiz.questionCount} سؤال.</div>`;
+    const errBox = $('[data-test="import-errors"]');
+    errBox.innerHTML = '';
+    (d.errors || []).forEach((er) => {
+      const el = document.createElement('div');
+      el.style.cssText = 'background:rgba(255,90,110,.14);border:1px solid rgba(255,90,110,.5);border-radius:12px;padding:.45rem .6rem;font-size:.83rem';
+      el.dataset.test = 'import-error-' + er.row;
+      el.innerHTML = `<b>صف ${er.row}</b>${er.question ? ' — ' + esc(er.question) : ''}<div style="opacity:.85">${er.problems.map(esc).join(' · ')}</div>`;
+      errBox.appendChild(el);
+    });
+    if (!(d.errors || []).length) errBox.innerHTML = '<div style="font-size:.85rem;opacity:.7">مفيش صفوف فيها مشاكل.</div>';
+    const list = $('[data-test="import-list"]');
+    list.innerHTML = (d.questions || []).slice(0, 60).map((q, i) =>
+      `<div style="background:rgba(255,255,255,.06);border-radius:10px;padding:.35rem .5rem">
+        <b>${i + 1}.</b> ${esc(q.text)} <span style="opacity:.6">— الصح: ${esc(['أ', 'ب', 'ج', 'د'][q.correct])}</span>
+      </div>`).join('') + ((d.questions || []).length > 60 ? `<div style="opacity:.6">… و${d.questions.length - 60} سؤال كمان</div>` : '');
+    const appendBtn = $('[data-test="import-append"]');
+    const replaceBtn = $('[data-test="import-replace"]');
+    appendBtn.disabled = !d.valid;
+    replaceBtn.disabled = !d.valid;
+    $('#importOverlay').classList.add('active');
+  }
+
+  async function doImport(mode) {
+    if (!pending) return;
+    const btns = ['[data-test="import-append"]', '[data-test="import-replace"]', '[data-test="import-cancel"]'].map((s) => $(s));
+    btns.forEach((b) => (b.disabled = true));
+    try {
+      const d = await api('/api/admin/quiz', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: quizId, action: 'importQuestions', mode, questions: pending.questions }),
+      });
+      closeImport();
+      await load();
+      toast(d.persisted ? `اتضاف ${d.added} سؤال — المسابقة بقت ${d.count} سؤال ✅` : `اتضاف ${d.added} سؤال محلياً بس — ${d.persistError || 'الحفظ الدائم مش متظبط'}`);
+    } catch (e) {
+      toast(e.message);
+      btns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  $('[data-test="import-file"]').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      toast('بنقرأ الملف…');
+      const content = await fileToBase64(file);
+      const d = await api('/api/admin/quiz-import/preview', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: quizId, filename: file.name, content }),
+      });
+      pending = d;
+      renderImportPreview(d);
+    } catch (err) { toast(err.message); }
+  });
+  $('[data-test="import-append"]').addEventListener('click', () => doImport('append'));
+  $('[data-test="import-replace"]').addEventListener('click', () => doImport('replace'));
+  $('[data-test="import-cancel"]').addEventListener('click', closeImport);
+
   $('[data-test="upload"]').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;

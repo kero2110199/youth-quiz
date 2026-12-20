@@ -76,12 +76,28 @@
           <span class="pill" data-test="persist-pill">…</span>
           <div class="editor-head-actions">
             <button class="btn ghost" data-test="add-q">+ سؤال جديد</button>
+            <label class="btn ghost file-btn" data-test="import-btn">استيراد أسئلة من إكسل 📥<input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" data-test="import-file" /></label>
+            <a class="btn ghost" data-test="template" href="/api/admin/quiz-template.xlsx" download>نموذج إكسل ⬇️</a>
             <button class="btn" data-test="save-qs">احفظ التعديلات 💾</button>
           </div>
         </div>
         <div class="qeditor" data-test="qeditor"></div>
       </section>
     </main>
+  </div>
+
+  <div class="overlay" id="importOverlay" data-test="import-overlay">
+    <div class="card" style="padding:1.3rem;width:min(680px,94vw);max-height:86vh;display:flex;flex-direction:column;gap:.7rem;text-align:right">
+      <h2 style="margin:0;text-align:center" data-test="import-title">معاينة الاستيراد</h2>
+      <div data-test="import-summary" style="font-weight:700"></div>
+      <div data-test="import-errors" style="overflow-y:auto;max-height:34vh;display:flex;flex-direction:column;gap:.4rem"></div>
+      <div data-test="import-list" style="overflow-y:auto;max-height:22vh;display:flex;flex-direction:column;gap:.35rem;font-size:.85rem;opacity:.9"></div>
+      <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap">
+        <button class="btn" data-test="import-append">ضيف على الأسئلة</button>
+        <button class="btn ghost" data-test="import-replace">استبدل كل الأسئلة</button>
+        <button class="btn ghost" data-test="import-cancel">إلغاء</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>

@@ -12,6 +12,7 @@ const os = require('os');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { buildWorkbook } = require('./lib/xlsx');
+const { readXlsx, readCsv } = require('./lib/xlsx-read');
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -720,6 +721,69 @@ function buildResultsWorkbook(quiz, result, rankedList) {
   ]);
 }
 
+/* ============================ استيراد أسئلة من إكسل ============================ */
+const IMPORT_LETTERS = {
+  'أ': 0, 'ا': 0, 'a': 0, 'A': 0, '1': 0, '(أ)': 0,
+  'ب': 1, 'b': 1, 'B': 1, '2': 1, '(ب)': 1,
+  'ج': 2, 'c': 2, 'C': 2, '3': 2, '(ج)': 2,
+  'د': 3, 'd': 3, 'D': 3, '4': 3, '(د)': 3,
+};
+
+function questionsFromRows(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const items = [];
+  const errors = [];
+  const start = list.length && String((list[0] || [])[0] || '').includes('السؤال') ? 1 : 0;
+  for (let i = start; i < list.length; i++) {
+    const rowNo = i + 1;                      // رقم الصف زي ما هو في الإكسل
+    const cells = (list[i] || []).map((c) => String(c == null ? '' : c).trim());
+    if (!cells.some(Boolean)) continue;       // صف فاضي بنعديه
+    const qText = cells[0] || '';
+    const rawOpts = [cells[1] || '', cells[2] || '', cells[3] || '', cells[4] || ''];
+    const explain = cells[6] || '';
+    const imageUrl = cells[7] || '';
+    const problems = [];
+    if (!qText) problems.push('نص السؤال فاضي');
+    let last = rawOpts.length - 1;
+    while (last >= 0 && !rawOpts[last]) last--;
+    const options = rawOpts.slice(0, last + 1);
+    if (options.length < 2) problems.push('محتاج اختيارين على الأقل (أ و ب)');
+    if (options.some((o) => !o)) problems.push('في اختيار فاضي في النص');
+    const keyRaw = String(cells[5] || '').trim().replace(/\s+/g, '');
+    const correct = IMPORT_LETTERS[keyRaw];
+    if (correct === undefined) problems.push('الإجابة الصح لازم تكون أ أو ب أو ج أو د');
+    else if (correct >= options.length) problems.push('الإجابة الصح بتشاور على اختيار فاضي');
+    if (problems.length) {
+      errors.push({ row: rowNo, question: qText.slice(0, 70), problems });
+      continue;
+    }
+    const item = { text: qText.slice(0, 400), options: options.map((o) => o.slice(0, 200)), correct };
+    if (explain) item.explain = explain.slice(0, 600);
+    if (imageUrl) item.imageUrl = imageUrl.slice(0, 500);
+    items.push(item);
+  }
+  return { items, errors };
+}
+
+/* بنحوّل لينك الصورة لصورة مدمجة (التطبيق بيسمح بس بـ data: URLs) */
+async function inlineImage(url) {
+  try {
+    const u = new URL(String(url));
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(u.toString(), { signal: ctrl.signal, redirect: 'follow' });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|jpg|png|webp|gif)$/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 400 * 1024) return null;
+    const mime = type === 'image/jpg' ? 'image/jpeg' : type;
+    return `data:${mime};base64,` + buf.toString('base64');
+  } catch (_) { return null; }
+}
+
 /* ============================ الشبكة ============================ */
 
 function lanAddresses() {
@@ -891,6 +955,56 @@ const server = http.createServer(async (req, res) => {
         joinBase: joinUrls(''),
       });
     }
+    /* ---------- الأدمن: ملف نموذج للاستيراد ---------- */
+    if (req.method === 'GET' && p === '/api/admin/quiz-template.xlsx') {
+      if (!sessionFromReq(req)) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
+      const rows = [
+        ['السؤال', 'اختيار أ', 'اختيار ب', 'اختيار ج', 'اختيار د', 'الإجابة الصح', 'الشرح', 'لينك صورة'],
+        ['إيه أول يوم في الصوم الكبير؟', 'يوم الاثنين', 'يوم الأحد', 'يوم الجمعة', 'يوم السبت', 'أ', 'الصوم الكبير بيبدأ بيوم الاثنين اللي بعد رفاع الكنيسة.', ''],
+        ['كام عدد أسفار الإنجيل؟', '٤ أسفار', '٣ أسفار', '٥ أسفار', '٧ أسفار', 'أ', 'الإنجيل أربع بشائر: متى ومرقس ولوقا ويوحنا.', ''],
+      ];
+      const wb = buildWorkbook([{ name: 'الأسئلة', cols: [42, 18, 18, 18, 18, 12, 44, 26], rows }]);
+      const fname = 'نموذج-استيراد-الأسئلة.xlsx';
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': "attachment; filename=\"" + encodeURIComponent(fname) + "\"; filename*=UTF-8''" + encodeURIComponent(fname),
+        'Content-Length': wb.length,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(wb);
+    }
+
+    /* ---------- الأدمن: معاينة استيراد الأسئلة ---------- */
+    if (req.method === 'POST' && p === '/api/admin/quiz-import/preview') {
+      if (!sessionFromReq(req)) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
+      const body = await readBody(req);
+      const quiz = findQuiz(String(body.id || ''));
+      if (!quiz) return json(res, 404, { ok: false, error: 'المسابقة مش موجودة' });
+      let rows = [];
+      try {
+        const raw = Buffer.from(String(body.content || ''), 'base64');
+        if (!raw.length) return json(res, 400, { ok: false, error: 'الملف فاضي' });
+        if (raw.length > 4 * 1024 * 1024) return json(res, 400, { ok: false, error: 'الملف كبير أوي (٤ ميجا بحد أقصى)' });
+        const name = String(body.filename || '').toLowerCase();
+        if (name.endsWith('.csv') || name.endsWith('.txt')) rows = readCsv(raw.toString('utf8'));
+        else rows = readXlsx(raw);
+      } catch (e) {
+        return json(res, 400, { ok: false, error: 'مش عارفين نقرأ الملف: ' + String(e.message || e) });
+      }
+      const parsed = questionsFromRows(rows);
+      const withImages = parsed.items.filter((q) => q.imageUrl).length;
+      return json(res, 200, {
+        ok: true,
+        total: parsed.items.length + parsed.errors.length,
+        valid: parsed.items.length,
+        invalid: parsed.errors.length,
+        withImages,
+        errors: parsed.errors,
+        questions: parsed.items.map((q) => ({ text: q.text, options: q.options, correct: q.correct, explain: q.explain || '', imageUrl: q.imageUrl || '' })),
+        quiz: { id: quiz.id, name: quiz.name, questionCount: quiz.questions.length },
+      });
+    }
+
     /* ---------- الأدمن: إجابات اللاعبين ---------- */
     if (req.method === 'GET' && p === '/api/admin/results') {
       if (!sessionFromReq(req)) return json(res, 401, { ok: false, error: 'لازم تسجل دخول' });
@@ -1014,6 +1128,36 @@ const server = http.createServer(async (req, res) => {
         r.duration = quiz.duration;
         broadcast(quiz);
         return json(res, 200, { ok: true, duration: quiz.duration });
+      }
+      if (action === 'importQuestions') {
+        const list = Array.isArray(body.questions) ? body.questions : [];
+        if (!list.length) return json(res, 400, { ok: false, error: 'مفيش أسئلة تتحفظ' });
+        if (list.length > 200) return json(res, 400, { ok: false, error: 'عدد الأسئلة كبير أوي (٢٠٠ بحد أقصى)' });
+        const cleaned = [];
+        for (const q of list) {
+          const item = { text: q.text, options: q.options, correct: q.correct };
+          if (q.explain) item.explain = q.explain;
+          if (q.imageUrl) {
+            const data = await inlineImage(q.imageUrl);
+            if (data) item.image = data;
+          }
+          cleaned.push(item);
+        }
+        let normalized;
+        try { normalized = normalizeQuestions(cleaned); } catch (err) {
+          return json(res, 400, { ok: false, error: err.message });
+        }
+        const mode = body.mode === 'replace' ? 'replace' : 'append';
+        quiz.questions = mode === 'replace' ? normalized : (quiz.questions || []).concat(normalized);
+        if (quiz.questions.length > 300) return json(res, 400, { ok: false, error: 'المسابقة بقت أكبر من ٣٠٠ سؤال' });
+        saveStore();
+        RESULTS.delete(quiz.id);
+        resetGame(quiz, rt(quiz.id));
+        const commit = await commitStore();
+        return json(res, 200, {
+          ok: true, added: normalized.length, mode, count: quiz.questions.length,
+          persisted: !!commit.ok, persistError: commit.ok ? '' : commit.error,
+        });
       }
       if (action === 'questions') {
         try {
