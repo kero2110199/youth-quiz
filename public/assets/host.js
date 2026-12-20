@@ -132,7 +132,6 @@
         <div class="qr-card">
           <div class="qr-box"><img data-test="qr" alt="QR" src="/api/qr.svg?t=${encodeURIComponent(urls[0])}" /></div>
           <div class="join-side">
-            <div class="join-label">الكود</div>
             <div class="join-hint">امسح الباركود من الكاميرا</div>
             <div class="join-label">أو اللينك</div>
             <div class="join-url" data-test="join-url">${esc(urls[0])}</div>

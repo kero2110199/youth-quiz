@@ -1043,3 +1043,16 @@ h1, h2, h3, .brand, .host-q{ color:#fff; font-weight:900 !important; }
 .host-q{ font-size:clamp(1.6rem, 3.6vw, 3.2rem) !important; line-height:1.35 !important; }
 .host-answer .txt, .answer .txt{ font-weight:900 !important; }
 .join-hint{ font-size:.85rem; color:#a9a3c9; font-weight:800; text-align:center; margin-top:.25rem; }
+
+/* شاشة النتيجة النهائية: تظبيط على ارتفاع 720 */
+@media (max-height: 860px) {
+  .stage-center { gap: .5rem !important; }
+  .stage-center .trophy { font-size: 2rem !important; line-height: 1.05 !important; }
+  .stage-center h2 { font-size: 1.6rem !important; }
+  .podium .bar { height: auto !important; min-height: 58px !important; padding: .3rem 0 !important; font-size: 1.1rem !important; }
+  .podium .name { font-size: .9rem !important; }
+  .podium > div > div[style*="font-size:1.5rem"] { font-size: 1.15rem !important; }
+  .host-board .host-row { padding: .38rem .7rem !important; }
+  .host-board { gap: .35rem !important; }
+}
+.stage[data-stage="final"] { overflow-y: auto !important; }

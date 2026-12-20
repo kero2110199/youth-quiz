@@ -26,7 +26,8 @@
   function render() {
     document.title = quiz.name + ' — لعبة الأسئلة';
     $('[data-test="quiz-name"]').textContent = quiz.name;
-    $('[data-test="code-pill"]').textContent = 'كود: ' + quiz.code;
+    const codePill = $('[data-test="code-pill"]');
+    if (codePill) codePill.textContent = 'كود: ' + quiz.code;
     $('[data-test="code"]').textContent = quiz.code;
     $('[data-test="join-url"]').textContent = joinUrl();
     $('[data-test="qr"]').src = '/api/qr.svg?t=' + encodeURIComponent(joinUrl());
